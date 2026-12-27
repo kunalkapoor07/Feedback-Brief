@@ -14,7 +14,9 @@ class FeedbackTests(unittest.TestCase):
     upload = 'user_id,topic,feedback\nu1,renewal,"Renewal reminder, please"\nu1,renewal,"Renewal link is missing"\nu2,export,Export download'
     def setUp(self):
         self.client = TestClient(app)
-        self.env = patch.dict(os.environ, {"ENABLE_MODEL": "0", "VERCEL": ""})
+        self.env = patch.dict(os.environ, {
+            "ENABLE_MODEL": "0", "VERCEL": "", "ANTHROPIC_API_KEY": "", "CLAUDE_DEMO_ACCESS_CODE": "",
+        })
         self.env.start()
         self.addCleanup(self.env.stop)
 
@@ -126,6 +128,60 @@ class FeedbackTests(unittest.TestCase):
             })
         model.assert_not_called()
         self.assertEqual(result.json()["mode"], "evidence")
+
+    def test_free_summary_and_actions_are_tied_to_retrieved_sources(self):
+        with patch("app.httpx.post") as provider:
+            result = self.ask("Why do CSV exports omit the customer reference?", "reporting")
+        provider.assert_not_called()
+        allowed = {source["id"] for source in result["sources"]}
+        self.assertEqual(result["mode"], "evidence")
+        self.assertTrue(result["brief"]["summary"])
+        self.assertEqual(result["brief"]["actions"][0]["title"], "Imports and exports")
+        self.assertNotIn("Payment and invoices", [item["title"] for item in result["brief"]["actions"]])
+        for item in result["brief"]["summary"] + result["brief"]["actions"]:
+            self.assertTrue(set(item["citations"]) <= allowed)
+        self.assertEqual(self.ask("volcanic eruptions")["brief"], {"summary": [], "actions": []})
+
+    def test_claude_requires_explicit_valid_code_and_sample_dataset(self):
+        question = {"question": "What blocks bank setup?", "topic": "onboarding"}
+        code = "test-code-used-only-in-unit-fixture"
+        with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "fake", "CLAUDE_DEMO_ACCESS_CODE": code, "VERCEL": "1"}):
+            with patch("app.httpx.post") as provider:
+                self.assertTrue(self.client.get("/api/overview").json()["claude_available"])
+                self.assertEqual(self.client.post("/api/ask", json=question).json()["mode"], "evidence")
+                denied = self.client.post("/api/ask", json={**question, "claude_access_code": "wrong"}).json()
+                self.assertEqual(denied["mode"], "claude_denied")
+                self.assertTrue(denied["brief"]["summary"])
+                blocked = self.client.post("/api/ask", json={
+                    "question": "renewal reminder", "csv_text": self.upload, "claude_access_code": code,
+                }).json()
+                self.assertEqual(blocked["mode"], "claude_unavailable")
+            provider.assert_not_called()
+
+    def test_claude_success_and_invalid_citation_fallback(self):
+        code = "test-code-used-only-in-unit-fixture"
+        question = {"question": "setup bank account permission", "topic": "onboarding", "claude_access_code": code}
+        request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+        with patch.dict(os.environ, {
+            "ANTHROPIC_API_KEY": "fake", "CLAUDE_DEMO_ACCESS_CODE": code, "ANTHROPIC_MODEL": "test-model", "VERCEL": "1",
+        }):
+            for citation, expected in [("FB-001", "claude"), ("missing", "claude_fallback")]:
+                with self.subTest(citation=citation):
+                    text = '{"claims":[{"text":"Admin access can block setup.","citations":["' + citation + '"]}]}'
+                    response = httpx.Response(200, json={"stop_reason": "end_turn", "content": [
+                        {"type": "text", "text": text},
+                    ]}, request=request)
+                    with patch("app.httpx.post", return_value=response) as provider:
+                        result = self.client.post("/api/ask", json=question).json()
+                    self.assertEqual(result["mode"], expected)
+                    self.assertTrue(result["brief"]["actions"])
+                    self.assertEqual(provider.call_args.kwargs["headers"]["x-api-key"], "fake")
+                    self.assertEqual(provider.call_args.kwargs["json"]["model"], "test-model")
+                    self.assertNotIn(code, str(provider.call_args))
+            with patch("app.httpx.post", side_effect=httpx.ReadTimeout("timeout")):
+                result = self.client.post("/api/ask", json=question).json()
+            self.assertEqual(result["mode"], "claude_fallback")
+            self.assertTrue(result["sources"])
 
 
 if __name__ == "__main__":

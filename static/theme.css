@@ -112,6 +112,29 @@ textarea, select { background: var(--inset); border-color: var(--control-line); 
 .record-title, .claim a { color: var(--accent); }
 .copy-source { min-height: 32px; padding: 4px 7px; font-size: .76rem; }
 .claim { background: var(--accent-wash); border-color: var(--accent); }
+.claude-panel, .brief-panel {
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+  padding-top: 12px;
+}
+.claude-panel summary { cursor: pointer; color: var(--accent); font-size: .88rem; font-weight: 650; }
+.claude-panel p { margin-block: 7px; }
+.claude-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.claude-fields input {
+  display: block; width: min(260px, 100%); margin-top: 4px; padding: 7px 9px;
+  background: var(--inset); color: var(--ink); border: 1px solid var(--control-line); border-radius: 7px;
+}
+.brief-panel h3, .sources-title { font-size: .99rem; margin: 0 0 8px; }
+.sources-title { margin-top: 17px; }
+#claims, #insights { display: grid; gap: 8px; }
+#claims .claim { margin: 0; overflow-wrap: anywhere; }
+#insights { grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); }
+.insight-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px; background: var(--inset); }
+.insight-card h4 { margin: 0 0 4px; font-size: .89rem; }
+.insight-card p { font-size: .85rem; }
+.insight-card .small { margin-top: 5px; }
+.source-links { display: inline-flex; gap: 6px; flex-wrap: wrap; padding-inline-start: 6px; font-size: .77rem; }
+.source-links a { color: var(--accent); }
 .sr-only {
   position: absolute;
   width: 1px;
@@ -143,6 +166,6 @@ textarea, select { background: var(--inset); border-color: var(--control-line); 
   .container { width: 100%; }
   .workspace, .content, #sources { display: block; }
   #results { border: 0; padding: 0; }
-  .record { margin-bottom: 8pt; break-inside: avoid; }
+  .record, .insight-card { margin-bottom: 8pt; break-inside: avoid; }
   .metrics, .result-head { break-inside: avoid; }
 }

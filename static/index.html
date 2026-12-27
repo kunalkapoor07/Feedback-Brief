@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Feedback Brief</title>
 <script src="/theme.js"></script>
-<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/theme.css"><script defer src="/app.js"></script>
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/theme.css?v=insights"><script defer src="/app.js?v=insights"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -26,12 +26,24 @@
 <textarea id="question" maxlength="300" minlength="3" rows="3" required>What blocks users during onboarding setup?</textarea>
 <div class="form-actions"><label for="scope">Feedback topic <select id="scope"><option value="all">All topics</option></select></label><button class="button primary" type="submit">Find evidence <span aria-hidden="true">→</span></button></div></form>
 <div class="examples" aria-label="Example questions"><button type="button" data-topic="onboarding">Onboarding blockers</button><button type="button" data-topic="reporting">CSV export complaints</button><button type="button" data-topic="billing">Payment retries</button></div>
+<details id="claude-panel" class="claude-panel" hidden>
+  <summary>Summarize with Claude</summary>
+  <p class="small">Optional for the synthetic sample. This sends your question and matching sample records to Anthropic. Use a fictional question.</p>
+  <div class="claude-fields">
+    <label for="claude-code">Workspace access code<input id="claude-code" type="password" maxlength="256" autocomplete="off"></label>
+    <button id="run-claude" class="button secondary" type="button">Generate Claude summary</button>
+  </div>
+  <p id="claude-status" class="small" role="status"></p>
+</details>
 </section>
 <section id="results" class="panel" aria-labelledby="results-title">
 <div class="result-head"><div><h2 id="results-title">Analysis report</h2><p id="report-scope" class="small">Results for the completed investigation</p></div><div class="report-actions"><button class="button secondary" id="print-report" type="button" disabled>Print / PDF</button><button class="button secondary" id="download-report" type="button" disabled>Download report</button><button class="button secondary" id="download-csv" type="button" disabled>Evidence CSV</button></div></div>
 <p id="report-question" class="report-question" hidden></p>
 <div class="metrics"><div><strong id="ticket-count">–</strong><span>Records in scope</span></div><div><strong id="user-count">–</strong><span>Distinct users</span></div><div><strong id="result-count">–</strong><span>Matched sources shown</span></div></div>
-<p id="status" role="status">Choose an example or submit your own question.</p><p id="copy-status" class="sr-only" role="status"></p><div id="claims"></div><ol id="sources"></ol>
+<p id="status" role="status">Choose an example or submit your own question.</p><p id="copy-status" class="sr-only" role="status"></p>
+<section id="summary-panel" class="brief-panel" aria-labelledby="summary-title" hidden><h3 id="summary-title">Evidence summary</h3><div id="claims"></div></section>
+<section id="insight-panel" class="brief-panel" aria-labelledby="insight-title" hidden><h3 id="insight-title">What to check next</h3><div id="insights"></div></section>
+<h3 id="sources-title" class="sources-title" hidden>Original feedback</h3><ol id="sources"></ol>
 </section></div></div>
 <footer>Topic metrics count every record in the selected scope. Search shows up to four matching sources.</footer>
 </main></body></html>

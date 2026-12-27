@@ -1,9 +1,10 @@
 import json
 import os
 from pathlib import Path
-import re
+import secrets
 from typing import Literal
 
+import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from langchain_core.exceptions import OutputParserException
@@ -13,6 +14,7 @@ from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field, field_validator
 
 from feedback import CSV_LIMIT, TICKETS, TOPICS, parse_csv, retrieve, stats
+from insights import build_brief, validate_claims
 
 app = FastAPI(title="Feedback Brief")
 Topic = Literal["all", "onboarding", "reporting", "billing", "collaboration"]
@@ -30,6 +32,7 @@ class Question(BaseModel):
     question: str = Field(min_length=3, max_length=300)
     topic: str = Field(default="all", max_length=60)
     csv_text: str | None = Field(default=None, max_length=CSV_LIMIT)
+    claude_access_code: str | None = Field(default=None, max_length=256)
 
     @field_validator("question", mode="before")
     @classmethod
@@ -49,20 +52,39 @@ def uploaded_tickets(text):
 
 
 def validated_claims(payload, sources: list[dict]) -> list[dict]:
-    allowed = {source["id"] for source in sources}
-    claims = payload.get("claims") if isinstance(payload, dict) else None
-    if not isinstance(claims, list) or len(claims) > 3:
+    return validate_claims(payload, {source["id"] for source in sources})
+
+
+def claude_available() -> bool:
+    code = os.getenv("CLAUDE_DEMO_ACCESS_CODE", "")
+    return bool(os.getenv("ANTHROPIC_API_KEY") and 24 <= len(code) <= 256 and code.strip() == code)
+
+
+def summarize_with_claude(question: str, sources: list[dict]) -> list[dict]:
+    messages = PROMPT.format_messages(
+        question=question,
+        sources=json.dumps([{"id": row["id"], "text": row["text"]} for row in sources]),
+    )
+    response = httpx.post(
+        "https://api.anthropic.com/v1/messages",
+        headers={
+            "x-api-key": os.environ["ANTHROPIC_API_KEY"],
+            "anthropic-version": "2023-06-01",
+        },
+        json={
+            "model": os.getenv("ANTHROPIC_MODEL") or "claude-haiku-5-5",
+            "max_tokens": 700,
+            "system": messages[0].content + " Output only JSON without fences or extra text.",
+            "messages": [{"role": "user", "content": messages[1].content}],
+        },
+        timeout=12,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if payload.get("stop_reason") != "end_turn":
         return []
-    for claim in claims:
-        if not isinstance(claim, dict) or not isinstance(claim.get("text"), str):
-            return []
-        citations = claim.get("citations")
-        if (not isinstance(citations, list) or not citations
-                or any(not isinstance(ref, str) or ref not in allowed for ref in citations)):
-            return []
-        if not claim["text"].strip() or len(claim["text"]) > 500 or re.search(r"\d", claim["text"]):
-            return []
-    return [{"text": claim["text"], "citations": claim["citations"]} for claim in claims]
+    answer = "".join(block["text"] for block in payload["content"] if block["type"] == "text")
+    return validated_claims(json.loads(answer), sources)
 
 
 @app.get("/health")
@@ -72,7 +94,7 @@ def health():
 
 @app.get("/api/overview")
 def overview(topic: Topic = "all"):
-    return {**stats(topic), "available_topics": TOPICS}
+    return {**stats(topic), "available_topics": TOPICS, "claude_available": claude_available()}
 
 
 @app.post("/api/dataset")
@@ -87,7 +109,22 @@ def ask(query: Question):
         raise HTTPException(status_code=422, detail="Select a topic in the active dataset.")
     scope = stats(query.topic, tickets)
     sources = retrieve(query.question, query.topic, tickets)
-    result = {"sources": sources, "claims": [], "stats": scope, "mode": "evidence" if sources else "no_match"}
+    result = {
+        "sources": sources, "claims": [], "stats": scope, "brief": build_brief(sources),
+        "mode": "evidence" if sources else "no_match",
+    }
+    if query.claude_access_code is not None:
+        if query.csv_text is not None or not claude_available():
+            return {**result, "mode": "claude_unavailable"}
+        if not secrets.compare_digest(query.claude_access_code.encode(), os.environ["CLAUDE_DEMO_ACCESS_CODE"].encode()):
+            return {**result, "mode": "claude_denied"}
+        if not sources:
+            return result
+        try:
+            claims = summarize_with_claude(query.question, sources)
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+            claims = []
+        return {**result, "claims": claims, "mode": "claude" if claims else "claude_fallback"}
     # Evidence mode is the default. Opt-in only and intended for local use.
     model_enabled = (
         query.csv_text is None
