@@ -163,3 +163,18 @@ def retrieve(question: str, topic: str, tickets: tuple[Ticket, ...] = TICKETS) -
         doc.metadata for doc, score in matches
         if score >= 0.14 and query.intersection(tokens(doc.page_content))
     ][:4]
+
+
+
+def overview_sources(topic: str, tickets: tuple[Ticket, ...] = TICKETS, limit: int = 12) -> list[dict]:
+    """Take a deterministic topic-balanced sample; never imply statistical representativeness."""
+    groups = {}
+    for ticket in tickets:
+        if topic == "all" or ticket.topic == topic:
+            groups.setdefault(ticket.topic, []).append(ticket)
+    picked = []
+    while len(picked) < limit and any(groups.values()):
+        for group in groups.values():
+            if group and len(picked) < limit:
+                picked.append(asdict(group.pop(0)))
+    return picked

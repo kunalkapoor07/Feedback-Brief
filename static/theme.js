@@ -1,7 +1,5 @@
+document.documentElement.dataset.theme = "light";
 try {
-  if (localStorage.getItem("feedback-brief-theme") === "light") {
-    document.documentElement.dataset.theme = "light";
-  }
-} catch {
-  // Dark remains the default if browser storage is unavailable.
-}
+  const choice = localStorage.getItem("feedback-brief-theme");
+  if (choice === "dark" || choice === "light") document.documentElement.dataset.theme = choice;
+} catch { /* Default remains light. */ }

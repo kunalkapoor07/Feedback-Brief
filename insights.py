@@ -84,3 +84,28 @@ def validate_claims(payload, allowed_ids: set[str]) -> list[dict]:
             return []
         output.append({"text": text.strip(), "citations": list(dict.fromkeys(citations))})
     return output
+
+
+
+def validate_actions(payload, allowed_ids: set[str]) -> list[dict]:
+    """Reject malformed or uncited AI recommendations independently of valid findings."""
+    actions = payload.get("actions") if isinstance(payload, dict) else None
+    if not isinstance(actions, list) or len(actions) > 3:
+        return []
+    output = []
+    for item in actions:
+        if not isinstance(item, dict):
+            return []
+        refs = item.get("citations")
+        if (not isinstance(refs, list) or not 1 <= len(refs) <= 4
+                or any(not isinstance(ref, str) or ref not in allowed_ids for ref in refs)):
+            return []
+        result = {}
+        for key, maximum in (("title", 100), ("action", 500), ("measure", 300)):
+            value = item.get(key)
+            if not isinstance(value, str) or not value.strip() or len(value) > maximum:
+                return []
+            result[key] = value.strip()
+        result["citations"] = list(dict.fromkeys(refs))
+        output.append(result)
+    return output

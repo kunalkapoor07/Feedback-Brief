@@ -4,34 +4,34 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Feedback Brief</title>
 <script src="/theme.js"></script>
-<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/theme.css?v=insights"><script defer src="/app.js?v=insights"></script>
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/theme.css?v=insights"><link rel="stylesheet" href="/workspace.css?v=2"><script defer src="/app.js?v=2"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header><div class="container mast"><a href="/" class="brand"><span aria-hidden="true">FB</span> Feedback Brief</a><div class="mast-meta"><span class="key-status"><span aria-hidden="true"></span> Key-free search</span><button class="theme-toggle" id="theme-toggle" type="button" aria-label="Dark theme" aria-pressed="true">Dark</button><a href="https://github.com/kunalkapoor07/feedback-brief">GitHub ↗</a></div></div></header>
+<header><div class="container mast"><a href="/" class="brand"><span aria-hidden="true">FB</span> Feedback Brief</a><div class="mast-meta"><span class="key-status"><span aria-hidden="true"></span> <strong id="provider-status">Evidence mode</strong></span><button class="theme-toggle" id="theme-toggle" type="button" aria-label="Dark theme" aria-pressed="false">Light</button><a href="https://github.com/kunalkapoor07/feedback-brief">GitHub ↗</a></div></div></header>
 <main id="main" class="container">
-<div class="intro"><div><p class="eyebrow">Feedback analysis</p><h1>Customer feedback workspace</h1><p>Ask a question, trace the findings to original records, and export a brief for your team.</p></div><a class="button secondary" href="/feedback-template.csv" download>Download CSV template</a></div>
+<div class="intro"><div><h1>Customer feedback workspace</h1><p>Turn customer feedback into grounded insights and next steps.</p></div><a class="button secondary" href="/feedback-template.csv" download>Download CSV template</a></div>
 <div class="workspace">
 <aside class="panel rail" aria-labelledby="dataset-title">
-<h2 id="dataset-title">Dataset</h2><p id="dataset-label" class="dataset-name">Synthetic sample</p>
-<label for="csv-file">Upload feedback CSV</label><input id="csv-file" type="file" accept=".csv,text/csv" aria-describedby="upload-help">
-<p id="upload-help" class="small">Up to 300 records and 120 KB. Use fictional or anonymized data. Files are held in this tab and sent to the server for analysis.</p>
+<h2 id="dataset-title">Dataset</h2><p id="dataset-label" class="dataset-name">Synthetic sample</p><div class="dataset-totals"><div><strong id="dataset-records">–</strong><span>Records</span></div><div><strong id="dataset-users">–</strong><span>Users</span></div></div>
+<div class="upload-box"><label for="csv-file">Upload feedback CSV</label><input id="csv-file" type="file" accept=".csv,text/csv" aria-describedby="upload-help">
+<p id="upload-help" class="small">Up to 300 records and 120 KB. Use fictional or anonymized data. Files are held in this tab and sent to the server for analysis.</p></div>
 <p id="upload-status" class="small" role="status"></p><button id="reset" class="button plain" type="button" hidden>Return to sample data</button>
 <div class="breakdown"><h2>Topic breakdown</h2><p class="small">Select a topic to narrow your search.</p><ul id="topics"></ul></div>
 </aside>
 <div class="content">
 <section class="panel investigation" aria-labelledby="question-title">
-<h2 id="question-title">Investigation</h2>
-<form id="ask"><label for="question">What do you want to investigate?</label>
+<h2 id="question-title">New analysis</h2>
+<form id="ask"><div class="mode-switch" aria-label="Analysis type"><button id="question-mode" type="button" aria-pressed="true">Ask a question</button><button id="overview-mode" type="button" aria-pressed="false">Summarize dataset</button></div><label for="question" id="question-label">What do you want to investigate?</label>
 <textarea id="question" maxlength="300" minlength="3" rows="3" required>What blocks users during onboarding setup?</textarea>
 <div class="form-actions"><label for="scope">Feedback topic <select id="scope"><option value="all">All topics</option></select></label><button class="button primary" type="submit">Find evidence <span aria-hidden="true">→</span></button></div></form>
 <div class="examples" aria-label="Example questions"><button type="button" data-topic="onboarding">Onboarding blockers</button><button type="button" data-topic="reporting">CSV export complaints</button><button type="button" data-topic="billing">Payment retries</button></div>
 <details id="claude-panel" class="claude-panel" hidden>
-  <summary>Summarize with Claude</summary>
-  <p class="small">Optional for the synthetic sample. This sends your question and matching sample records to Anthropic. Use a fictional question.</p>
+  <summary>Claude AI analysis</summary>
+  <p class="small" id="claude-help">Generate a cited answer and recommended next steps with Claude.</p><label class="consent" id="consent-label" hidden><input id="claude-consent" type="checkbox"> I confirm this feedback is anonymized and authorize sending the question and selected feedback excerpts to Anthropic.</label>
   <div class="claude-fields">
     <label for="claude-code">Workspace access code<input id="claude-code" type="password" maxlength="256" autocomplete="off"></label>
-    <button id="run-claude" class="button secondary" type="button">Generate Claude summary</button>
+    <button id="run-claude" class="button secondary" type="button">Analyze with Claude</button>
   </div>
   <p id="claude-status" class="small" role="status"></p>
 </details>
@@ -39,11 +39,12 @@
 <section id="results" class="panel" aria-labelledby="results-title">
 <div class="result-head"><div><h2 id="results-title">Analysis report</h2><p id="report-scope" class="small">Results for the completed investigation</p></div><div class="report-actions"><button class="button secondary" id="print-report" type="button" disabled>Print / PDF</button><button class="button secondary" id="download-report" type="button" disabled>Download report</button><button class="button secondary" id="download-csv" type="button" disabled>Evidence CSV</button></div></div>
 <p id="report-question" class="report-question" hidden></p>
-<div class="metrics"><div><strong id="ticket-count">–</strong><span>Records in scope</span></div><div><strong id="user-count">–</strong><span>Distinct users</span></div><div><strong id="result-count">–</strong><span>Matched sources shown</span></div></div>
+<div class="metrics"><div><strong id="ticket-count">–</strong><span>Records in scope</span></div><div><strong id="user-count">–</strong><span>Distinct users</span></div><div><strong id="result-count">–</strong><span>Evidence records shown</span></div></div>
 <p id="status" role="status">Choose an example or submit your own question.</p><p id="copy-status" class="sr-only" role="status"></p>
 <section id="summary-panel" class="brief-panel" aria-labelledby="summary-title" hidden><h3 id="summary-title">Evidence summary</h3><div id="claims"></div></section>
 <section id="insight-panel" class="brief-panel" aria-labelledby="insight-title" hidden><h3 id="insight-title">What to check next</h3><div id="insights"></div></section>
 <h3 id="sources-title" class="sources-title" hidden>Original feedback</h3><ol id="sources"></ol>
 </section></div></div>
-<footer>Topic metrics count every record in the selected scope. Search shows up to four matching sources.</footer>
+<footer>Topic metrics count every record in the selected scope. Question mode shows up to four matching sources; overview shows up to twelve topic-balanced records. Neither is a prevalence estimate.</footer>
 </main></body></html>
+
