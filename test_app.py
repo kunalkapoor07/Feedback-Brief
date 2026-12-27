@@ -142,7 +142,7 @@ class FeedbackTests(unittest.TestCase):
             self.assertTrue(set(item["citations"]) <= allowed)
         self.assertEqual(self.ask("volcanic eruptions")["brief"], {"summary": [], "actions": []})
 
-    def test_claude_requires_explicit_valid_code_and_sample_dataset(self):
+    def test_claude_requires_valid_code_and_csv_consent(self):
         question = {"question": "What blocks bank setup?", "topic": "onboarding"}
         code = "test-code-used-only-in-unit-fixture"
         with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "fake", "CLAUDE_DEMO_ACCESS_CODE": code, "VERCEL": "1"}):
@@ -155,7 +155,7 @@ class FeedbackTests(unittest.TestCase):
                 blocked = self.client.post("/api/ask", json={
                     "question": "renewal reminder", "csv_text": self.upload, "claude_access_code": code,
                 }).json()
-                self.assertEqual(blocked["mode"], "claude_unavailable")
+                self.assertEqual(blocked["mode"], "claude_consent_required")
             provider.assert_not_called()
 
     def test_claude_success_and_invalid_citation_fallback(self):
@@ -184,5 +184,50 @@ class FeedbackTests(unittest.TestCase):
             self.assertTrue(result["sources"])
 
 
+    def test_csv_claude_consent_and_cited_recommendations(self):
+        code = "test-code-used-only-in-unit-fixture"
+        csv = "user_id,topic,team,feedback\nprivate-user,renewal,private-team,Renewal link is missing"
+        payload = {"question": "Summarize the feedback", "csv_text": csv, "analysis_type": "overview",
+                   "claude_access_code": code, "consent_to_claude": True}
+        answer = {"claims": [{"text": "The renewal link is missing.", "citations": ["CSV-001"]}],
+                  "actions": [{"title": "Check renewal link", "action": "Reproduce link creation.",
+                               "measure": "Link availability", "citations": ["CSV-001"]}]}
+        import json
+        response = httpx.Response(200, json={"stop_reason": "end_turn",
+            "content": [{"type": "text", "text": json.dumps(answer)}]},
+            request=httpx.Request("POST", "https://api.anthropic.com/v1/messages"))
+        with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "fake", "CLAUDE_DEMO_ACCESS_CODE": code}), patch("app.httpx.post", return_value=response) as provider:
+            self.assertTrue(self.client.post("/api/dataset", json={"csv_text": csv}).json()["claude_available"])
+            result = self.client.post("/api/ask", json=payload).json()
+            self.assertEqual(result["mode"], "claude")
+            self.assertEqual(result["ai_actions"], answer["actions"])
+            sent = str(provider.call_args.kwargs["json"])
+            self.assertIn("Renewal link is missing", sent)
+            self.assertNotIn("private-user", sent)
+            self.assertNotIn("private-team", sent)
+            self.assertNotIn(code, sent)
+            answer["actions"][0]["citations"] = ["unknown"]
+            response = httpx.Response(200, json={"stop_reason": "end_turn",
+                "content": [{"type": "text", "text": json.dumps(answer)}]},
+                request=httpx.Request("POST", "https://api.anthropic.com/v1/messages"))
+            provider.return_value = response
+            result = self.client.post("/api/ask", json=payload).json()
+            self.assertEqual(result["mode"], "claude")
+            self.assertEqual(result["ai_actions"], [])
+            self.assertTrue(result["brief"]["actions"])
+
+    def test_overview_balances_topics_and_preserves_exact_counts(self):
+        result = self.client.post("/api/ask", json={"question": "Summarize all feedback", "analysis_type": "overview"}).json()
+        self.assertEqual(result["stats"]["tickets"], 20)
+        self.assertEqual(len(result["sources"]), 12)
+        self.assertEqual(len({row["topic"] for row in result["sources"]}), 4)
+        result = self.client.post("/api/ask", json={"question": "Summarize feedback", "analysis_type": "overview",
+                                                  "topic": "renewal", "csv_text": self.upload}).json()
+        self.assertEqual(result["stats"]["tickets"], 2)
+        self.assertEqual(len(result["sources"]), 2)
+        self.assertTrue(all(row["topic"] == "renewal" for row in result["sources"]))
+
+
 if __name__ == "__main__":
     unittest.main()
+

@@ -2,36 +2,58 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Feedback Brief</title>
+<meta name="description" content="Explore customer feedback, identify themes and sentiments, and turn evidence into actionable recommendations.">
+<title>Feedback Brief — Customer feedback intelligence</title>
 <script src="/theme.js"></script>
-<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/theme.css?v=insights"><script defer src="/app.js?v=insights"></script>
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/theme.css?v=insights"><link rel="stylesheet" href="/workspace.css?v=3"><script defer src="/app.js?v=3"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header><div class="container mast"><a href="/" class="brand"><span aria-hidden="true">FB</span> Feedback Brief</a><div class="mast-meta"><span class="key-status"><span aria-hidden="true"></span> Key-free search</span><button class="theme-toggle" id="theme-toggle" type="button" aria-label="Dark theme" aria-pressed="true">Dark</button><a href="https://github.com/kunalkapoor07/feedback-brief">GitHub ↗</a></div></div></header>
+<header><div class="container mast"><a href="/" class="brand"><span aria-hidden="true">FB</span> Feedback Brief</a><nav aria-label="Workspace navigation"><a href="#analytics">Insights</a><a href="#investigation">AI analysis</a><a href="#history">History</a></nav><div class="mast-meta"><span class="key-status"><span aria-hidden="true"></span> <strong id="provider-status">Evidence mode</strong></span><button class="theme-toggle" id="theme-toggle" type="button" aria-label="Toggle dark theme" aria-pressed="false">Light</button><a href="https://github.com/kunalkapoor07/feedback-brief">GitHub ↗</a></div></div></header>
 <main id="main" class="container">
-<div class="intro"><div><p class="eyebrow">Feedback analysis</p><h1>Customer feedback workspace</h1><p>Ask a question, trace the findings to original records, and export a brief for your team.</p></div><a class="button secondary" href="/feedback-template.csv" download>Download CSV template</a></div>
+<div class="intro"><div><h1>Customer feedback workspace</h1><p>Understand what customers say, investigate the evidence, and decide what to improve next.</p></div><a class="button secondary" href="/feedback-template.csv" download>Download CSV template ↓</a></div>
 <div class="workspace">
 <aside class="panel rail" aria-labelledby="dataset-title">
-<h2 id="dataset-title">Dataset</h2><p id="dataset-label" class="dataset-name">Synthetic sample</p>
-<label for="csv-file">Upload feedback CSV</label><input id="csv-file" type="file" accept=".csv,text/csv" aria-describedby="upload-help">
-<p id="upload-help" class="small">Up to 300 records and 120 KB. Use fictional or anonymized data. Files are held in this tab and sent to the server for analysis.</p>
-<p id="upload-status" class="small" role="status"></p><button id="reset" class="button plain" type="button" hidden>Return to sample data</button>
-<div class="breakdown"><h2>Topic breakdown</h2><p class="small">Select a topic to narrow your search.</p><ul id="topics"></ul></div>
+<div class="rail-head"><h2 id="dataset-title">Your dataset</h2><span class="mini-dot" aria-hidden="true"></span></div>
+<p id="dataset-label" class="dataset-name">Synthetic sample</p><div class="dataset-totals"><div><strong id="dataset-records">–</strong><span>Records</span></div><div><strong id="dataset-users">–</strong><span id="dataset-user-caption">Users</span></div></div>
+<div class="upload-box"><label for="csv-file">Import feedback</label><p class="small">Choose a CSV to replace the active dataset.</p><input id="csv-file" type="file" accept=".csv,text/csv" aria-describedby="upload-help"><p id="upload-help" class="small">300 rows · 120 KB maximum. Use anonymized data; files are held in this tab.</p></div>
+<p id="upload-status" class="small" role="status"></p>
+<section id="column-map-panel" class="mapping" hidden aria-labelledby="mapping-heading"><h3 id="mapping-heading">Map CSV columns</h3><p class="small">Match your columns to feedback fields. Feedback text is required. Missing user IDs are generated; missing topics use an uncategorized label.</p><label for="mapping-instruction">Optional mapping instruction</label><textarea id="mapping-instruction" rows="2" maxlength="200" placeholder="e.g. Use comment for feedback, segment for topic"></textarea><button id="suggest-mapping" type="button" class="button secondary">Suggest mapping</button><form id="mapping-form"><div id="mapping-fields"></div><div class="button-row"><button class="button primary" type="submit">Import mapped CSV</button><button class="button secondary" id="cancel-mapping" type="button">Cancel</button></div></form></section>
+<button id="reset" class="button plain" type="button" hidden>Return to sample data</button>
+<div class="breakdown"><h2>Topic breakdown</h2><p class="small">Filter your workspace by topic.</p><ul id="topics"></ul></div>
+<div class="rail-footer"><a href="#analytics">Overview dashboard</a><a href="#investigation">Ask feedback questions</a><a href="#history">Compare datasets</a></div>
 </aside>
 <div class="content">
-<section class="panel investigation" aria-labelledby="question-title">
-<h2 id="question-title">Investigation</h2>
-<form id="ask"><label for="question">What do you want to investigate?</label>
+<section id="analytics" class="panel analytics-panel" aria-labelledby="analytics-title">
+<div class="section-head"><div><h2 id="analytics-title">Overview</h2><p class="small" id="analytics-scope">All topics · full-dataset analytics</p></div><div class="report-actions"><button id="export-xlsx" type="button" class="button secondary" disabled>Excel ↓</button><button id="export-pdf" type="button" class="button secondary" disabled>PDF ↓</button></div></div>
+<p id="analytics-status" class="small" role="status">Preparing dashboard…</p>
+<div id="analytics-content" hidden>
+<div class="analytics-kpis">
+<div class="kpi"><span>Feedback records</span><strong id="analytics-total">–</strong><small>Count in scope</small></div>
+<div class="kpi positive"><span>Positive sentiment</span><strong id="analytics-positive">–</strong><small id="positive-count"></small></div>
+<div class="kpi negative"><span>Negative sentiment</span><strong id="analytics-negative">–</strong><small id="negative-count"></small></div>
+<div class="kpi"><span>Detected themes</span><strong id="analytics-themes">–</strong><small>Heuristic grouping</small></div>
+</div>
+<div class="charts-grid">
+<section class="subpanel" aria-labelledby="sentiment-title"><h3 id="sentiment-title">Sentiment distribution</h3><div id="sentiment-bar" class="sentiment-bar" role="img"></div><ul id="sentiment-legend" class="chart-legend"></ul><p class="small">Select a sentiment to view matching records.</p></section>
+<section class="subpanel" aria-labelledby="theme-title"><h3 id="theme-title">Top feedback themes</h3><div id="theme-bars" class="bar-list"></div><p class="small">Select a theme to inspect matching records.</p></section>
+</div>
+<section class="subpanel priorities" aria-labelledby="priority-title"><div class="section-head"><div><h3 id="priority-title">Priorities to investigate</h3><p class="small">Rule-based scores combine volume and sentiment, not proven business impact.</p></div></div><div class="table-scroll"><table><thead><tr><th scope="col">Theme</th><th scope="col">Records</th><th scope="col">Score</th><th scope="col">Priority</th></tr></thead><tbody id="priority-rows"></tbody></table></div></section>
+<section class="subpanel records" aria-labelledby="record-filter-title"><div class="section-head"><div><h3 id="record-filter-title">Feedback explorer</h3><p id="record-filter-status" class="small"></p></div><button id="clear-filters" class="button secondary" type="button">Clear filters</button></div><div class="filter-controls"><label>Search feedback<input id="record-search" type="search" placeholder="Search ID, topic or team"></label><label>Sentiment<select id="sentiment-filter"><option value="all">All sentiments</option><option value="positive">Positive</option><option value="negative">Negative</option><option value="neutral">Neutral</option><option value="mixed">Mixed</option></select></label></div><div class="table-scroll"><table><thead><tr><th scope="col">Record</th><th scope="col">Topic</th><th scope="col">Sentiment</th><th scope="col">Theme</th></tr></thead><tbody id="record-rows"></tbody></table></div><div class="pagination"><button id="record-prev" class="button secondary" type="button">Previous</button><span id="record-page" class="small" aria-live="polite"></span><button id="record-next" class="button secondary" type="button">Next</button></div></section>
+</div>
+</section>
+<section class="panel investigation" id="investigation" aria-labelledby="question-title">
+<div class="section-head"><div><h2 id="question-title">Investigate with AI</h2><p class="small">Search the evidence or generate grounded insights using Claude.</p></div></div>
+<form id="ask"><div class="mode-switch" aria-label="Analysis type"><button id="question-mode" type="button" aria-pressed="true">Ask a question</button><button id="overview-mode" type="button" aria-pressed="false">Quick summary</button><button id="full-mode" type="button" aria-pressed="false">Full dataset</button></div><label for="question" id="question-label">What do you want to investigate?</label>
 <textarea id="question" maxlength="300" minlength="3" rows="3" required>What blocks users during onboarding setup?</textarea>
-<div class="form-actions"><label for="scope">Feedback topic <select id="scope"><option value="all">All topics</option></select></label><button class="button primary" type="submit">Find evidence <span aria-hidden="true">→</span></button></div></form>
+<div class="form-actions"><label for="scope">Feedback topic <select id="scope"><option value="all">All topics</option></select></label><button class="button primary" type="submit">Find evidence →</button></div></form>
 <div class="examples" aria-label="Example questions"><button type="button" data-topic="onboarding">Onboarding blockers</button><button type="button" data-topic="reporting">CSV export complaints</button><button type="button" data-topic="billing">Payment retries</button></div>
 <details id="claude-panel" class="claude-panel" hidden>
-  <summary>Summarize with Claude</summary>
-  <p class="small">Optional for the synthetic sample. This sends your question and matching sample records to Anthropic. Use a fictional question.</p>
-  <div class="claude-fields">
-    <label for="claude-code">Workspace access code<input id="claude-code" type="password" maxlength="256" autocomplete="off"></label>
-    <button id="run-claude" class="button secondary" type="button">Generate Claude summary</button>
+  <summary>Claude AI analysis <span class="small">Access code required</span></summary>
+  <p class="small" id="claude-help">Generate cited answers and recommended next steps.</p><label class="consent" id="consent-label" hidden><input id="claude-consent" type="checkbox"> I confirm the feedback is anonymized and authorize sending the question and selected or full feedback excerpts to Anthropic.</label>
+  <div id="session-status" class="small" role="status"></div><div class="claude-fields">
+    <label for="claude-username">Workspace username<input id="claude-username" type="text" value="workspace" maxlength="40" autocomplete="username"></label><label for="claude-code">Workspace access code<input id="claude-code" type="password" maxlength="256" autocomplete="off" placeholder="Enter access code"></label>
+    <button id="session-login" class="button secondary" type="button">Sign in to workspace</button><button id="session-logout" class="button secondary" type="button" hidden>Sign out</button><button id="run-claude" class="button primary" type="button">Analyze with Claude</button>
   </div>
   <p id="claude-status" class="small" role="status"></p>
 </details>
@@ -39,11 +61,16 @@
 <section id="results" class="panel" aria-labelledby="results-title">
 <div class="result-head"><div><h2 id="results-title">Analysis report</h2><p id="report-scope" class="small">Results for the completed investigation</p></div><div class="report-actions"><button class="button secondary" id="print-report" type="button" disabled>Print / PDF</button><button class="button secondary" id="download-report" type="button" disabled>Download report</button><button class="button secondary" id="download-csv" type="button" disabled>Evidence CSV</button></div></div>
 <p id="report-question" class="report-question" hidden></p>
-<div class="metrics"><div><strong id="ticket-count">–</strong><span>Records in scope</span></div><div><strong id="user-count">–</strong><span>Distinct users</span></div><div><strong id="result-count">–</strong><span>Matched sources shown</span></div></div>
+<div class="metrics"><div><strong id="ticket-count">–</strong><span>Records in scope</span></div><div><strong id="user-count">–</strong><span>Distinct users</span></div><div><strong id="result-count">–</strong><span>Evidence records shown</span></div></div>
 <p id="status" role="status">Choose an example or submit your own question.</p><p id="copy-status" class="sr-only" role="status"></p>
+<section id="coverage-panel" class="subpanel" hidden aria-labelledby="coverage-title"><h3 id="coverage-title">AI batch coverage</h3><p id="coverage-text" class="small"></p><progress id="coverage-progress" value="0" max="100"></progress></section>
+<section id="ai-sentiment-panel" class="subpanel" hidden aria-labelledby="ai-sentiment-title"><h3 id="ai-sentiment-title">Claude sentiment classification</h3><p id="ai-sentiment-coverage" class="small"></p><div id="ai-sentiment-bar" class="sentiment-bar" role="img"></div><ul id="ai-sentiment-counts" class="chart-legend"></ul><p class="small">AI-generated labels may differ from local heuristic sentiment. Review coverage and original feedback.</p></section>
 <section id="summary-panel" class="brief-panel" aria-labelledby="summary-title" hidden><h3 id="summary-title">Evidence summary</h3><div id="claims"></div></section>
 <section id="insight-panel" class="brief-panel" aria-labelledby="insight-title" hidden><h3 id="insight-title">What to check next</h3><div id="insights"></div></section>
 <h3 id="sources-title" class="sources-title" hidden>Original feedback</h3><ol id="sources"></ol>
-</section></div></div>
-<footer>Topic metrics count every record in the selected scope. Search shows up to four matching sources.</footer>
+<section id="assistant-panel" class="brief-panel" aria-labelledby="assistant-title" hidden><div class="section-head"><div><h3 id="assistant-title">Follow-up questions</h3><p class="small">Continue with the same dataset and topic. Prior user questions supply context; answers are grounded again in original feedback.</p></div><button id="clear-chat" type="button" class="button secondary">Clear chat</button></div><div id="conversation" role="log" aria-live="polite"></div><form id="followup-form"><label for="followup-input">Ask about this feedback</label><textarea id="followup-input" rows="2" minlength="3" maxlength="300" placeholder="What should we address first?" required></textarea><div class="form-actions"><label for="followup-mode">Answer mode<select id="followup-mode"><option value="evidence">Evidence</option><option value="claude">Claude AI</option></select></label><button class="button primary" id="followup-submit" type="submit">Ask follow-up →</button></div><p id="followup-status" class="small" role="status"></p></form></section>
+</section>
+<section id="history" class="panel history-panel" aria-labelledby="history-title"><div class="section-head"><div><h2 id="history-title">Dataset comparison</h2><p class="small">Save aggregate-only snapshots to this browser; no original feedback, file names or access codes are saved.</p></div><button id="save-snapshot" class="button secondary" type="button" disabled>Save current snapshot</button></div><div class="history-controls"><label for="history-select">Compare against</label><select id="history-select"><option value="">Choose a saved snapshot</option></select><button id="clear-history" class="button plain" type="button">Delete saved snapshots</button></div><p id="history-status" class="small" role="status">Save at least one snapshot to compare future datasets.</p><div id="history-comparison"></div></section>
+</div></div>
+<footer>Local analytics use transparent heuristics across all records and are not a model-validated sentiment measure. Full-dataset Claude sends records in bounded batches after authorization; verify AI coverage and cited findings.</footer>
 </main></body></html>
