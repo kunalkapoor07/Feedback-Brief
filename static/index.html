@@ -6,7 +6,7 @@
 <title>Feedback Brief — Customer feedback intelligence</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23244fba'/%3E%3Cpath d='M9 11h14M9 16h14M9 21h8' stroke='white' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
 <script src="/theme.js"></script>
-<link rel="stylesheet" href="/style.css?v=answers"><link rel="stylesheet" href="/theme.css?v=answers"><link rel="stylesheet" href="/workspace.css?v=answers"><script defer src="/app.js?v=answers"></script>
+<link rel="stylesheet" href="/style.css?v=answers2"><link rel="stylesheet" href="/theme.css?v=answers2"><link rel="stylesheet" href="/workspace.css?v=answers2"><script defer src="/app.js?v=answers2"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -27,12 +27,13 @@
 <div class="content">
 <section class="panel investigation" id="investigation" aria-labelledby="question-title">
 <div class="section-head"><div><h2 id="question-title">Ask your feedback</h2><p class="small">Ask in your own words, in English or Hinglish. Claude is optional.</p></div></div>
-<form id="ask"><div class="mode-switch" aria-label="Analysis type"><button id="question-mode" type="button" aria-pressed="true">Ask a question</button><button id="overview-mode" type="button" aria-pressed="false">Quick summary</button><button id="full-mode" type="button" aria-pressed="false">Full dataset</button></div><label for="question" id="question-label">What do you want to investigate?</label>
+<form id="ask"><div class="mode-switch" aria-label="Analysis type"><button id="question-mode" type="button" aria-pressed="true">Ask a question</button><button id="overview-mode" type="button" aria-pressed="false">Quick summary</button><button id="full-mode" type="button" aria-pressed="false">Full dataset</button></div><label for="question" id="question-label">Your question</label>
 <textarea id="question" maxlength="300" minlength="3" rows="3" required placeholder="For example: What are the main complaints?">What are the main complaints?</textarea>
 <div class="form-actions"><label for="scope">Feedback topic <select id="scope"><option value="all">All topics</option></select></label><button class="button primary" type="submit">Get answer →</button></div></form>
 <div class="examples" id="suggestions" aria-label="Suggested questions"></div>
 <details id="claude-panel" class="claude-panel" hidden>
-  <summary>Claude AI analysis <span class="small">Access code required</span></summary>
+  <summary>Optional: Claude AI analysis <span class="small">Access code required</span></summary>
+  <p class="small"><strong>You do not need this to get an answer.</strong> Get answer above works without a code.</p>
   <p class="small" id="claude-help">Generate cited answers and recommended next steps.</p><label class="consent" id="consent-label" hidden><input id="claude-consent" type="checkbox"> I confirm the feedback is anonymized and authorize sending the question and selected or full feedback excerpts to Anthropic.</label>
   <div id="session-status" class="small" role="status"></div><div class="claude-fields">
     <label for="claude-username">Workspace username<input id="claude-username" type="text" value="workspace" maxlength="40" autocomplete="username"></label><label for="claude-code">Workspace access code<input id="claude-code" type="password" maxlength="256" autocomplete="off" placeholder="Enter access code"></label>

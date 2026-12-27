@@ -51,6 +51,12 @@ def main():
             page.locator("#question").fill("What do customers dislike?")
             page.locator("#ask .primary").click()
             page.wait_for_function("document.querySelector('#answer-headline').textContent.startsWith('1 of 2 records')")
+            page.locator("#question").fill("kitne rows h")
+            page.locator("#claude-panel summary").click()
+            page.locator("#run-claude").click()
+            page.wait_for_function("document.querySelector('#answer-headline').textContent === 'There are 2 rows of feedback.'")
+            assert "without Claude" in page.locator("#status").inner_text()
+            assert page.locator("#question").input_value() == "kitne rows h"
             page.locator("#change-columns").click()
             page.locator("#mapping-form").wait_for()
             page.locator("#mapping-form button[type=submit]").click()

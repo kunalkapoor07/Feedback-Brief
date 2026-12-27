@@ -23,8 +23,8 @@ INTENTS = (
     ("improve", r"improv\w*|fix(?:ed)?|priorit\w*|address(?:ed)?|recommendations?|recommend we|suggest(?:ions?|ed)?|next steps?|action(?: plan|s)?|focus|"
                 r"what should (?:we|i)|kya kar\w*|sudhar\w*|behtar"),
     ("complaints", r"complain\w*|problems?|issues?|negatives?|dislik\w*|hate|hates|unhappy|dissatisf\w*|frustrat\w*|pain ?points?|bad|worst|wrong|block(?:s|ers?|ing)?|"
-                   r"concerns?|criticism|weakness\w*|fail\w*|struggl\w*|shikayat\w*|dikkat\w*|pareshani|samasya|kharab\w*|bekar|kami(?:yan)?"),
-    ("praise", r"prais\w*|positives?|lik(?:e|es|ed)|lov(?:e|es|ed)|enjoy\w*|happy|satisf\w*|good|best|strengths?|compliments?|appreciat\w*|works? well|accha|acha|achha|pasand"),
+                   r"concerns?|naraz\w*|gussa|dukhi|criticism|weakness\w*|fail\w*|struggl\w*|shikayat\w*|dikkat\w*|pareshani|samasya|kharab\w*|bekar|kami(?:yan)?"),
+    ("praise", r"prais\w*|positives?|lik(?:e|es|ed)|lov(?:e|es|ed)|enjoy\w*|happy|satisf\w*|good|best|strengths?|compliments?|appreciat\w*|works? well|khush|accha|acha|achha|pasand"),
     ("sentiment", r"sentiments?|feel(?:ings?)?|opinions?|mood|overall|neutral|mixed"),
     ("themes", r"themes?|topics?|categor(?:y|ies)|common(?:ly)?|frequent(?:ly)?|mention(?:ed|s)? most|talk(?:ing)? about|subjects?|keywords?"),
     ("summary", r"summar\w*|overview|insights?|report|key (?:points|findings|takeaways)|analy[sz]\w*|main points?|conclusion|batao|bata do|saransh"),
@@ -32,6 +32,18 @@ INTENTS = (
 )
 # "What do customers say?" asks about everybody, so it gets the summary.
 EVERYONE = re.compile(r"\b(?:customers?|users?|people|clients?|feedback|reviews?|responses?|comments?|dataset|data|csv|file|log)\b", re.I)
+# Questions about the file itself: "kitne rows h", "total customers", "which columns".
+QUANTITY = r"how (?:many|much|big|large)|number of|no\.? of|count|total|size|k?h?itn[aeiy]+|ktne|kitney"
+FACTS = (
+    ("columns", r"columns?|fields?|headers?|cols?"),
+    ("dates", r"date range|dates?|time ?(?:period|range|frame)|since when|from when|kab se|kab tak|period"),
+    ("rows", r"rows?|records?|entries|entry|lines?|reviews?|feedbacks?|comments?|responses?|tickets?|data(?:set)?|csv|file"),
+    ("customers", r"customers?|users?|people|persons?|respondents?|clients?|log|logo|reviewers?"),
+    ("topics", r"topics?|categor(?:y|ies)|teams?"),
+)
+FACT_WORDS = re.compile(rf"\b(?:{QUANTITY}|{'|'.join(pattern for _, pattern in FACTS)}|names?|naam|list|uploaded?|present|available|contain\w*|cover\w*|"
+                        r"different|distinct|unique|which|start\w*|end\w*)\b", re.I)
+GREETING = re.compile(r"\W*(?:hi+|hello|hey|namaste|hii+|helo|test|ok|thanks?|help)\b[\s\w]{0,12}\W*", re.I)
 COMPILED = [(name, re.compile(rf"\b(?:{pattern})\b", re.I)) for name, pattern in INTENTS]
 
 # Words that ask for something without naming a subject.
@@ -40,7 +52,7 @@ key common most often overall general give list find describe explain want need 
 let lets please using used user product app application company business service team area part side kind type customers clients
 people mention mentioned face facing faced experience sabse zyada jyada log logo logon bare baare average total time every
 reported report raise raised appear appears regarding related during across within also really biggest highest lowest""".split()}
-KEEP_IF_ALONE = {_stem(word) for word in ("service", "app", "product", "report", "time", "team", "data")}
+KEEP_IF_ALONE = {_stem(word) for word in ("service", "app", "product", "time", "team")}
 
 
 def _ids(tickets, limit=3):
@@ -86,6 +98,36 @@ def suggested_questions(analysis: dict) -> list[str]:
     if len(analysis["per_topic"]) > 1:
         questions.append("Which topic has the most negative feedback?")
     return questions[:6]
+
+
+def _fact_asked(question: str) -> str | None:
+    """Which property of the file is asked about, if the question names nothing else."""
+    if subject_words(FACT_WORDS.sub(" ", question)) or set(detect_intents(FACT_WORDS.sub(" ", question))):
+        return None
+    counted = re.search(rf"\b(?:{QUANTITY})\b", question, re.I)
+    for name, pattern in FACTS:
+        if re.search(rf"\b(?:{pattern})\b", question, re.I) and (counted or name in ("columns", "dates")):
+            return name
+    return None
+
+
+def _describe_file(fact: str, tickets, analysis, headers) -> dict:
+    total = len(tickets)
+    rows = f"{total:,} row{'' if total == 1 else 's'} of feedback"
+    known = {ticket.user for ticket in tickets if not ticket.user_generated}
+    customers = (f"{len(known):,} different customer{'' if len(known) == 1 else 's'}" if known
+                 else "No customer column was found, so customers cannot be counted")
+    days = sorted(ticket.date for ticket in tickets if ticket.date)
+    dates = f"The dates run from {days[0]} to {days[-1]}" if days else "No date column was found"
+    topics = [topic for topic in analysis["per_topic"] if topic["name"] != "uncategorized"]
+    named = ", ".join(f"{topic['name']} ({topic['count']:,})" for topic in topics[:8]) + (" and more" if len(topics) > 8 else "")
+    topic_text = f"{len(topics):,} topic{'' if len(topics) == 1 else 's'}: {named}" if topics else "No topic column was found"
+    column_text = f"{len(headers):,} column{'' if len(headers) == 1 else 's'}: {', '.join(headers[:20])}" + (" and more" if len(headers) > 20 else "") if headers else None
+    texts = {"rows": f"There {'is' if total == 1 else 'are'} {rows}", "customers": customers, "topics": topic_text, "dates": dates,
+             "columns": column_text or "The sample data has no uploaded columns"}
+    others = [text for name, text in texts.items() if name != fact and not (name == "columns" and not headers)]
+    return {"intent": "facts", "headline": texts[fact] + ".", "points": [{"text": text + ".", "citations": []} for text in others],
+            "sources": [], "note": None}
 
 
 class _Pool:
@@ -187,8 +229,14 @@ def _same_week(day: str, start: str) -> bool:
     return 0 <= (date.fromisoformat(day) - date.fromisoformat(start)).days < 7
 
 
-def _rating(pool, about, analysis):
+def _rating(pool, about, analysis, question=""):
     rated = [ticket for ticket in pool.tickets if ticket.rating is not None]
+    wanted = re.search(r"\b(\d+(?:\.\d+)?)[\s-]*(?:stars?|ratings?|rated)\b|\b(?:stars?|ratings?|rated)\s*(?:of|=|is)?\s*(\d+(?:\.\d+)?)\b", question, re.I)
+    if rated and wanted:
+        value = float(wanted[1] or wanted[2])
+        found = [ticket for ticket in rated if ticket.rating == value]
+        return f"{len(found):,} of {_plural(len(rated), 'rated record')}{about} ({_share(len(found), len(rated))}%) gave a rating of {value:g}.", \
+            _quote_points(found), found
     if not rated:
         headline, points, found = _sentiment(pool, about, analysis)
         return "This dataset has no rating column. " + headline, points, found
@@ -293,8 +341,13 @@ def summarize(tickets: list[Ticket], analysis: dict) -> dict:
 
 
 def answer_question(question: str, tickets: list[Ticket], analysis: dict, earlier: list[str] | None = None,
-                    source_limit: int = SOURCE_LIMIT) -> dict:
+                    source_limit: int = SOURCE_LIMIT, headers: list[str] | None = None) -> dict:
     """Answer from the records in scope, or return intent 'no_match'."""
+    fact = _fact_asked(question)
+    if fact:
+        return _describe_file(fact, tickets, analysis, headers)
+    if GREETING.fullmatch(question):
+        return {"intent": "no_match", "headline": "Hello! Ask a question about this feedback.", "points": [], "sources": [], "note": None}
     records = {row["id"]: row for row in analysis["records"]}
     intents = detect_intents(question)
     words = subject_words(question)
@@ -334,7 +387,7 @@ def answer_question(question: str, tickets: list[Ticket], analysis: dict, earlie
     pool = _Pool(tickets, records, matched if words else list(tickets))
     about = f" about {' '.join(words[:4])}" if words else ""
     handler = HANDLERS[intent]
-    headline, points, found = handler(pool, about, analysis, question) if intent == "segment" else handler(pool, about, analysis)
+    headline, points, found = handler(pool, about, analysis, question) if intent in ("segment", "rating") else handler(pool, about, analysis)
     cited = [ref for point in points for ref in point["citations"]]
     order = dict.fromkeys(cited + [ticket.id for ticket in found])
     by_id = {ticket.id: ticket for ticket in tickets}

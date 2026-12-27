@@ -6,7 +6,7 @@ Upload a CSV of reviews, survey answers or support tickets, ask a question, and 
 
 ## Features
 
-- **Answers to everyday questions**: complaints, praise, what to fix first, ratings, trends, comparisons between topics, and any subject such as "delivery". Every number is counted from the records and every point links to its sources. If nobody mentions the subject, the answer says so. Common Hinglish questions work too ("kya dikkat hai?").
+- **Answers to everyday questions**: complaints, praise, what to fix first, ratings, trends, comparisons between topics, facts about the file (rows, customers, columns, dates), and any subject such as "delivery". Every number is counted from the records and every point links to its sources. If nobody mentions the subject, the answer says so. Common Hinglish questions work too ("kya dikkat hai?").
 - **Any CSV**: columns are recognized from their names and contents, and a report appears right after upload. Commas, semicolons, tabs, blank or repeated headers, Excel's Windows encoding and incomplete rows are handled, and anything skipped is reported. **Change columns** corrects a wrong guess.
 - **Dashboard**: sentiment, themes, rating distribution, negative share over time, priorities and a searchable record list.
 - **Claude analysis**: opt-in cited answers, proposed next steps, validation measures, and a grounded follow-up conversation. Full analysis sends records in at most eight batches (larger datasets are sampled evenly), validates claim citations and per-record AI sentiment, and discloses partial results separately.

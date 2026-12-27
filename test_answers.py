@@ -49,6 +49,25 @@ class AnswerTests(unittest.TestCase):
         self.assertIn("2.50 across 6", self.ask("average rating")["headline"])
         self.assertIn("1 of 2 records about delivery", self.ask("delivery problems")["headline"])
 
+    def test_questions_about_the_file(self):
+        headers = ["Name", "Date", "Rating", "Review"]
+        cases = {
+            "kitne rows h": "There are 6 rows of feedback.", "how many rows are there?": "There are 6 rows of feedback.",
+            "total records": "There are 6 rows of feedback.", "kitne log hai": "6 different customers.",
+            "columns kya hai": "4 columns: Name, Date, Rating, Review.",
+            "date range kya hai": "The dates run from 2026-01-02 to 2026-03-18.",
+            "how many topics": "No topic column was found.",
+        }
+        for question, expected in cases.items():
+            with self.subTest(question):
+                answer = answer_question(question, list(self.tickets), self.analysis, headers=headers)
+                self.assertEqual((answer["intent"], answer["headline"]), ("facts", expected))
+        # A subject or a sentiment makes it a question about the feedback again.
+        self.assertEqual(self.ask("kitne negative h")["intent"], "complaints")
+        self.assertIn("2 records about delivery", self.ask("how many reviews about delivery")["headline"])
+        self.assertIn("1 of 6 rated records", self.ask("how many 5 star reviews")["headline"])
+        self.assertIn("Hello", self.ask("hello")["headline"])
+
     def test_missing_subject_is_stated(self):
         self.assertEqual(self.ask("What causes volcanic eruptions?")["intent"], "no_match")
         self.assertEqual(self.ask("How many people mention payment?")["intent"], "no_match")
@@ -73,6 +92,9 @@ class AnswerTests(unittest.TestCase):
         self.assertEqual(result["mode"], "evidence")
         self.assertIn("67%", result["answer"]["headline"])
         self.assertTrue(result["brief"]["actions"])
+        result = client.post("/api/ask", json={"question": "kitne rows h", "csv_text": CSV + "G,2026-03-19,3,\n"}).json()
+        self.assertEqual((result["mode"], result["answer"]["headline"]), ("evidence", "There are 6 rows of feedback."))
+        self.assertIn("Skipped 1 row(s)", result["answer"]["note"])
 
     def test_large_datasets_are_sampled_for_claude(self):
         rows = [{"id": str(i), "text": "word " * 100} for i in range(3000)]

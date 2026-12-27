@@ -271,10 +271,14 @@ def ask(query: Question, request: Request):
         sources = list({row["id"]: row for row in [asdict(ticket) for ticket in answer["sources"]] + balanced}.values())
         sources = sources[:40 if wants_claude else 12]
     else:
-        answer = answer_question(query.question, scoped, analysis, earlier, source_limit=30 if wants_claude else 8)
+        answer = answer_question(query.question, scoped, analysis, earlier, source_limit=30 if wants_claude else 8,
+                                 headers=inspect_csv(query.csv_text, query.column_map)["headers"] if query.csv_text else None)
+        if answer["intent"] == "facts" and query.csv_text:
+            skipped = [note for note in load_csv(query.csv_text, query.column_map)[1] if note.startswith(("Skipped", "Only"))]
+            answer["note"] = " ".join(skipped) or None
         sources = [asdict(ticket) for ticket in answer["sources"]]
     brief = build_brief(sources)
-    if answer["intent"] not in ("search", "no_match"):
+    if answer["intent"] not in ("search", "no_match", "facts"):
         brief["actions"] = plan_actions(analysis, sources)
     result = {
         "sources": sources, "claims": [], "stats": scope, "brief": brief,

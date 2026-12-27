@@ -16,6 +16,7 @@ const themeToggle = byId("theme-toggle");
 const claudeCode = byId("claude-code");
 const claudeButton = byId("run-claude");
 const FIRST_QUESTION = "What are the main complaints?";
+const SUMMARY_QUESTION = "Summarize the main themes, concerns, positive signals and next steps.";
 const CSV_BYTES = 2000000;
 let sampleStats;
 let csvText = null;
@@ -62,7 +63,6 @@ function setBusy(value) {
     ...document.querySelectorAll(".topic-choice, .examples button"), byId("change-columns")]) control.disabled = value;
   for (const control of [...document.querySelectorAll("#mapping-form button, #mapping-form select"), byId("mapping-instruction"),
     byId("suggest-mapping"), byId("claude-username"), byId("session-login"), byId("session-logout"), byId("followup-input"), byId("followup-submit"), byId("followup-mode")]) control.disabled = value;
-  submit.disabled = value || analysisType === "full";
   modeButtons[2].disabled = value || !providerAvailable;
   byId("results").setAttribute("aria-busy", String(value));
 }
@@ -91,17 +91,15 @@ function setMode(mode, clear = true) {
   if (mode === "full" && !providerAvailable) return;
   analysisType = mode;
   modeButtons.forEach((button, index) => button.setAttribute("aria-pressed", String(index === ["question", "overview", "full"].indexOf(mode))));
-  byId("question-label").textContent = mode !== "question" ? "What should the summary focus on?" : "What do you want to investigate?";
-  submit.textContent = mode === "overview" ? "Build summary →" : mode === "full" ? "Use Claude below" : "Get answer →";
-  submit.disabled = busy || mode === "full";
-  if (mode !== "question") question.value = "Summarize key feedback themes, concerns, positive signals and next steps.";
-  else if (question.value.startsWith("Summarize key feedback themes")) question.value = "";
+  // Never replace what the person typed.
+  if (mode !== "question" && !question.value.trim()) question.value = SUMMARY_QUESTION;
+  else if (mode === "question" && question.value === SUMMARY_QUESTION) question.value = "";
   if (mode === "full") byId("claude-panel").open = true;
   claudeButton.textContent = mode === "full" ? "Analyze full dataset with Claude" : "Analyze with Claude";
-  if (clear) clearReport(mode === "full" ? "Full analysis sends all feedback in bounded batches. Review coverage before using the report." : "Run the selected analysis to begin.");
+  if (clear) clearReport(mode === "full" ? "To send the full dataset to Claude, sign in below. Get answer works without Claude." : "Run the selected analysis to begin.");
 }
 modeButtons[0].addEventListener("click", () => setMode("question"));
-modeButtons[1].addEventListener("click", () => setMode("overview"));
+modeButtons[1].addEventListener("click", () => { if (busy) return; setMode("overview", false); summarizeDataset(); });
 modeButtons[2].addEventListener("click", () => setMode("full"));
 
 function updateDataset(info) {
@@ -227,7 +225,7 @@ function showReport(data, asked, topicLabel) {
   byId("user-count").textContent = formatNumber(data.stats.users);
   byId("result-count").textContent = data.sources.length;
   const messages = {
-    evidence: "Answer ready. The records behind it are listed below.",
+    evidence: data.sources.length ? "Answer ready. The records behind it are listed below." : "Answer ready.",
     model: "Model summary with links to the retrieved records. Review the original evidence.",
     model_fallback: "A model summary is unavailable. Review the original feedback below.",
     claude: "Claude analyzed the selected records. Verify AI findings and recommendations against the original feedback.",
@@ -332,13 +330,15 @@ function showReport(data, asked, topicLabel) {
 }
 
 async function investigate(accessCode, useClaude = false) {
-  if (busy || !form.reportValidity() || (analysisType === "full" && !useClaude)) return;
+  if (busy || !form.reportValidity()) return;
   const asked = question.value.trim();
   if (asked.length < 3) {
     clearReport("Enter a question of at least three characters.");
     question.focus();
     return;
   }
+  // Without Claude, a typed question is always answered as a question.
+  if (!useClaude && analysisType !== "question") setMode("question", false);
   await runAnalysis({asked, type: analysisType, accessCode, useClaude});
 }
 
@@ -616,7 +616,16 @@ printButton.addEventListener("click", () => {
 });
 
 form.addEventListener("submit", event => { event.preventDefault(); investigate(); });
-claudeButton.addEventListener("click", () => {
+claudeButton.addEventListener("click", async () => {
+  if (busy) return;
+  if (!signedIn && !claudeCode.value) {
+    // Never leave a question unanswered because a code is missing.
+    const note = "Claude needs the access code or a sign-in. This answer was made without Claude.";
+    await investigate();
+    if (analysis) byId("status").textContent = note;
+    byId("claude-status").textContent = note;
+    return;
+  }
   if (csvText !== null && !consent.checked) {
     byId("claude-status").textContent = "Confirm the data-sharing permission first.";
     consent.focus();
@@ -626,11 +635,6 @@ claudeButton.addEventListener("click", () => {
   if (!signedIn && byId("claude-username").value.trim() && byId("claude-username").value.trim() !== "workspace") {
     byId("claude-status").textContent = "Sign in to your named workspace account first.";
     byId("session-login").focus(); return;
-  }
-  if (!signedIn && !code) {
-    byId("claude-status").textContent = "Enter the workspace access code.";
-    claudeCode.focus();
-    return;
   }
   claudeCode.value = "";
   investigate(code, true);
