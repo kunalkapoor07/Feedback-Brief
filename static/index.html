@@ -2,11 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Feedback Brief</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script>
+<title>Feedback Brief</title>
+<script src="/theme.js"></script>
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/theme.css"><script defer src="/app.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header><div class="container mast"><a href="/" class="brand"><span aria-hidden="true">FB</span> Feedback Brief</a><div class="mast-meta"><span>● &nbsp; Key-free search</span><a href="https://github.com/kunalkapoor07/feedback-brief">GitHub ↗</a></div></div></header>
+<header><div class="container mast"><a href="/" class="brand"><span aria-hidden="true">FB</span> Feedback Brief</a><div class="mast-meta"><span class="key-status"><span aria-hidden="true"></span> Key-free search</span><button class="theme-toggle" id="theme-toggle" type="button" aria-label="Dark theme" aria-pressed="true">Dark</button><a href="https://github.com/kunalkapoor07/feedback-brief">GitHub ↗</a></div></div></header>
 <main id="main" class="container">
 <div class="intro"><div><p class="eyebrow">Feedback analysis</p><h1>Customer feedback workspace</h1><p>Ask a question, trace the findings to original records, and export a brief for your team.</p></div><a class="button secondary" href="/feedback-template.csv" download>Download CSV template</a></div>
 <div class="workspace">
@@ -15,10 +17,10 @@
 <label for="csv-file">Upload feedback CSV</label><input id="csv-file" type="file" accept=".csv,text/csv" aria-describedby="upload-help">
 <p id="upload-help" class="small">Up to 300 records and 120 KB. Use fictional or anonymized data. Files are held in this tab and sent to the server for analysis.</p>
 <p id="upload-status" class="small" role="status"></p><button id="reset" class="button plain" type="button" hidden>Return to sample data</button>
-<div class="breakdown"><h2>Topic breakdown</h2><p class="small">Across the active dataset</p><ul id="topics"></ul></div>
+<div class="breakdown"><h2>Topic breakdown</h2><p class="small">Select a topic to narrow your search.</p><ul id="topics"></ul></div>
 </aside>
 <div class="content">
-<section class="panel" aria-labelledby="question-title">
+<section class="panel investigation" aria-labelledby="question-title">
 <h2 id="question-title">Investigation</h2>
 <form id="ask"><label for="question">What do you want to investigate?</label>
 <textarea id="question" maxlength="300" minlength="3" rows="3" required>What blocks users during onboarding setup?</textarea>
@@ -26,9 +28,10 @@
 <div class="examples" aria-label="Example questions"><button type="button" data-topic="onboarding">Onboarding blockers</button><button type="button" data-topic="reporting">CSV export complaints</button><button type="button" data-topic="billing">Payment retries</button></div>
 </section>
 <section id="results" class="panel" aria-labelledby="results-title">
-<div class="result-head"><div><h2 id="results-title">Analysis report</h2><p id="report-scope" class="small">Results for the completed investigation</p></div><div class="report-actions"><button class="button secondary" id="download-report" type="button" disabled>Download report</button><button class="button secondary" id="download-csv" type="button" disabled>Evidence CSV</button></div></div>
+<div class="result-head"><div><h2 id="results-title">Analysis report</h2><p id="report-scope" class="small">Results for the completed investigation</p></div><div class="report-actions"><button class="button secondary" id="print-report" type="button" disabled>Print / PDF</button><button class="button secondary" id="download-report" type="button" disabled>Download report</button><button class="button secondary" id="download-csv" type="button" disabled>Evidence CSV</button></div></div>
+<p id="report-question" class="report-question" hidden></p>
 <div class="metrics"><div><strong id="ticket-count">–</strong><span>Records in scope</span></div><div><strong id="user-count">–</strong><span>Distinct users</span></div><div><strong id="result-count">–</strong><span>Matched sources shown</span></div></div>
-<p id="status" role="status">Choose an example or submit your own question.</p><div id="claims"></div><ol id="sources"></ol>
+<p id="status" role="status">Choose an example or submit your own question.</p><p id="copy-status" class="sr-only" role="status"></p><div id="claims"></div><ol id="sources"></ol>
 </section></div></div>
 <footer>Topic metrics count every record in the selected scope. Search shows up to four matching sources.</footer>
 </main></body></html>

@@ -27,6 +27,8 @@ Download the template from the workspace. Use UTF-8 CSV with `user_id`, `topic`,
 
 The Markdown report contains the question, dataset, scope, exact record and distinct-user counts, and original source excerpts. Evidence CSV includes the displayed sources and neutralizes spreadsheet formulas. Download buttons apply to the last completed analysis. Changing the dataset or filter clears the previous report. The candidate sources shown are a ranked subset and do not establish how common an issue is.
 
+The workspace opens in dark mode and remembers a theme choice in the browser. Select a topic in the breakdown to rerun the current question in that topic. Copy a quote with its record ID, or use **Print / PDF** to save the completed report through your browser’s print dialog.
+
 ## Checks
 
 ```sh
