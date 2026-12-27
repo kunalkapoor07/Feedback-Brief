@@ -200,7 +200,9 @@ class FeedbackTests(unittest.TestCase):
             self.assertTrue(self.client.post("/api/dataset", json={"csv_text": csv}).json()["claude_available"])
             result = self.client.post("/api/ask", json=payload).json()
             self.assertEqual(result["mode"], "claude")
-            self.assertEqual(result["ai_actions"], answer["actions"])
+        self.assertEqual(result["ai_actions"], [
+            {**answer["actions"][0], "owner": "Unassigned", "method": "claude", "distinct_users": 1},
+        ])
             sent = str(provider.call_args.kwargs["json"])
             self.assertIn("Renewal link is missing", sent)
             self.assertNotIn("private-user", sent)
@@ -230,4 +232,3 @@ class FeedbackTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
