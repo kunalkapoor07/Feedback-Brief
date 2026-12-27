@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Feedback Brief</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<body>
+<header><div class="container mast"><a href="/" class="brand">Feedback<span>Brief</span></a><span class="badge">Synthetic dataset</span></div></header>
+<main class="container">
+<section class="intro"><h1>Customer feedback workspace</h1><p>Investigate feedback from a fictional invoicing product. Inspect the original records before turning findings into decisions.</p></section>
+<div class="workspace">
+<section class="panel primary" aria-labelledby="question-title">
+<h2 id="question-title">Ask a question</h2>
+<form id="ask"><label for="question">What do you want to investigate?</label>
+<textarea id="question" maxlength="300" minlength="3" rows="3" required>What blocks users during onboarding setup?</textarea>
+<div class="form-actions"><label for="scope">Feedback topic <select id="scope"><option value="all">All topics</option><option value="onboarding">Onboarding</option><option value="reporting">Reporting</option><option value="billing">Billing</option><option value="collaboration">Collaboration</option></select></label>
+<button class="submit" type="submit">Find evidence <span aria-hidden="true">→</span></button></div>
+</form>
+<div class="examples" aria-label="Example questions"><button data-topic="onboarding">What blocks onboarding setup?</button><button data-topic="reporting">What problems appear in CSV exports?</button><button data-topic="billing">What happens after a payment retry?</button></div>
+<section id="results" aria-labelledby="results-title"><div class="result-head"><h2 id="results-title">Evidence</h2><span id="result-count"></span></div><p id="status" role="status">Choose an example or submit your own question.</p><div id="claims"></div><ol id="sources"></ol></section>
+</section>
+<aside class="panel overview" aria-labelledby="overview-title">
+<h2 id="overview-title">Dataset overview</h2><p id="scope-label">All feedback</p>
+<div class="metrics"><div><strong id="ticket-count">–</strong><span>Feedback records</span></div><div><strong id="user-count">–</strong><span>Distinct users</span></div></div>
+<ul id="topics"></ul>
+<p class="footnote">Counts cover the selected topic. Evidence shows up to four relevant records. The same user may submit more than one record.</p>
+</aside>
+</div></main>
+</body></html>
