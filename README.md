@@ -17,6 +17,7 @@ Open [the dashboard](http://127.0.0.1:8000). Try “What problems appear in CSV 
 
 - LangChain Core indexes one Document per record in an InMemoryVectorStore. The default local embeddings use hashed, normalized word counts and a short alias list. This is lexical ranking, with limited recall on paraphrases.
 - Evidence mode runs credential-free. It returns up to four matches and their record IDs. The count panel independently aggregates the complete selected topic.
+- The key-free summary quotes up to three matching records. Suggested next checks use transparent topic rules with source links and a metric to track. They are proposals based on a small result set. They do not estimate how common an issue is.
 - To try generated summaries locally, set ENABLE_MODEL=1, OPENAI_MODEL to a model available to your account, and OPENAI_API_KEY in the server environment. Restart the app. Each matching query sends the question and retrieved synthetic records to the provider. Use this mode only with fictional inputs.
 - Generated claims must contain retrieved record IDs. The app checks those IDs and falls back to raw evidence on provider errors or invalid output. Citation checking identifies which records were retrieved. Reviewers still need to verify whether the records support each claim.
 - Questions and feedback are processed in memory. The browser keeps the active CSV for the current tab and resends it when you search it. The app does not save uploads or send them to the optional model.
@@ -39,4 +40,14 @@ The fixtures cover ranking, topic scope, no-match handling, request validation, 
 
 ## Deploy
 
-Import this repository into Vercel as a FastAPI project. The Python version and framework are set in the repo. The hosted demo always uses evidence mode, requires no environment variables or API keys, and has a health check at `/health`. The optional summary runs locally.
+Import this repository into Vercel as a FastAPI project. The Python version and framework are set in the repo. Ordinary demo requests use evidence mode, require no environment variables or API keys, and have a health check at `/health`.
+
+To turn on private Claude summaries, open the project's **Settings → Environment Variables** and add these server-side variables for **Production**:
+
+| Variable | Value |
+|---|---|
+| `ANTHROPIC_API_KEY` | Your Claude API key from the Anthropic Console. Mark it Sensitive. |
+| `CLAUDE_DEMO_ACCESS_CODE` | A separate, strong random value of at least 24 characters. Mark it Sensitive. Use it only in Feedback Brief's Claude form. |
+| `ANTHROPIC_MODEL` | Optional override. Defaults to `claude-haiku-5-5`. |
+
+Redeploy the project after saving. Open **Summarize with Claude** on the synthetic sample, enter the workspace access code, and explicitly generate a summary. The key stays on the server. Claude receives the question and matching synthetic records. Uploads stay in key-free mode. Use a project or workspace API key with a spending limit in the Anthropic Console. The deployment falls back to the key-free brief when Claude is unavailable or returns citations outside the retrieved set.
