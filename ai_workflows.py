@@ -16,11 +16,12 @@ from typing import Callable
 
 from insights import validate_actions, validate_claims
 
-# A CSV is already limited to 300 records / 120 KB by the dataset parser.
-# Cap both rows and raw input bytes per call; every row still gets assigned.
+# Cap both rows and raw input bytes per call. Large datasets are sampled evenly
+# so that one request never needs more than MAX_BATCHES provider calls.
 BATCH_MAX_ROWS = 50
 BATCH_MAX_BYTES = 24_000
 BATCH_WORKERS = 4
+MAX_BATCHES = 8
 Summarize = Callable[[str, list[dict], bool], tuple[list[dict], list[dict]]]
 BatchSummarize = Callable[[str, list[dict], bool], tuple[list[dict], list[dict]] | tuple[list[dict], list[dict], list[dict]]]
 SENTIMENT_LABELS = ("positive", "negative", "neutral", "mixed")
@@ -45,6 +46,16 @@ def _partition(sources: list[dict]) -> list[list[dict]]:
 def batch_request_count(sources: list[dict]) -> int:
     """Exact number of provider calls; reserve quota before starting."""
     return len(_partition(sources))
+
+
+def select_for_ai(sources: list[dict]) -> list[dict]:
+    """Every record when it fits in MAX_BATCHES calls, otherwise an even sample."""
+    picked = sources
+    size = min(len(sources), BATCH_MAX_ROWS * MAX_BATCHES)
+    while batch_request_count(picked) > MAX_BATCHES or len(picked) > size:
+        picked = [sources[i * len(sources) // size] for i in range(size)]
+        size = max(1, size * 9 // 10)
+    return picked
 
 
 def _normalize(text: str) -> str:
@@ -128,7 +139,7 @@ def run_batch_analysis(question: str, sources: list[dict], summarize: BatchSumma
                 labels = validate_record_labels(raw_labels, allowed)
             else:
                 claims, actions = output
-            claims = validate_claims({"claims": claims}, allowed)
+            claims = validate_claims({"claims": claims}, allowed, {row["id"]: row["text"] for row in chunk})
             actions = validate_actions({"actions": actions}, allowed) if claims else []
         except Exception:
             # Suppress provider errors here: raw exception messages could contain
@@ -221,7 +232,7 @@ def grounded_followup(
     payload = [{"id": row["id"], "text": row["text"]} for row in sources]
     claims, actions = summarize(contextual_question(question, history), payload, False)
     allowed = {row["id"] for row in payload}
-    claims = validate_claims({"claims": claims}, allowed)
+    claims = validate_claims({"claims": claims}, allowed, {row["id"]: row["text"] for row in payload})
     return claims, validate_actions({"actions": actions}, allowed) if claims else []
 
 

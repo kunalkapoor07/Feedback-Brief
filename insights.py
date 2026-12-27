@@ -45,14 +45,15 @@ def build_brief(sources: list[dict]) -> dict:
         {"text": compact_excerpt(source["text"]), "citations": [source["id"]]}
         for source in sources[:3]
     ]
-    ranked = []
-    for theme in THEMES:
-        matching = [source["id"] for source in sources if re.search(theme.pattern, source["text"], re.I)]
-        if matching:
-            ranked.append((theme, matching))
+    # Each record supports only the theme it mentions most, so one incidental
+    # word does not add a competing action.
+    matching = {}
+    for source in sources:
+        hits = [len({match.casefold() for match in re.findall(theme.pattern, source["text"], re.I)}) for theme in THEMES]
+        if max(hits):
+            matching.setdefault(THEMES[hits.index(max(hits))], []).append(source["id"])
+    ranked = list(matching.items())
     ranked.sort(key=lambda item: -len(item[1]))
-    # A single incidental word should not add a competing action when
-    # multiple records point to a stronger theme.
     if ranked and len(ranked[0][1]) > 1:
         ranked = [item for item in ranked if len(item[1]) > 1]
     actions = [
@@ -84,23 +85,33 @@ def describe_actions(actions: list[dict], sources: list[dict], method: str) -> l
     ]
 
 
-def validate_claims(payload, allowed_ids: set[str]) -> list[dict]:
+def _numbers_supported(text: str, citations: list[str], texts: dict[str, str] | None) -> bool:
+    """A number is allowed only when a cited record contains it."""
+    numbers = set(re.findall(r"\d+", text))
+    if not numbers:
+        return True
+    source = " ".join((texts or {}).get(ref, "") for ref in citations)
+    return numbers <= set(re.findall(r"\d+", source))
+
+
+def validate_claims(payload, allowed_ids: set[str], texts: dict[str, str] | None = None) -> list[dict]:
+    """Keep up to three well-formed claims; one bad claim does not discard the rest."""
     claims = payload.get("claims") if isinstance(payload, dict) else None
-    if not isinstance(claims, list) or not 1 <= len(claims) <= 3:
+    if not isinstance(claims, list):
         return []
     output = []
     for claim in claims:
         if not isinstance(claim, dict):
-            return []
+            continue
         text = claim.get("text")
         citations = claim.get("citations")
-        if (not isinstance(text, str) or not text.strip() or len(text) > 500 or re.search(r"\d", text)
-                or not isinstance(citations, list) or not 1 <= len(citations) <= 4
-                or any(not isinstance(ref, str) or ref not in allowed_ids for ref in citations)):
-            return []
-        output.append({"text": text.strip(), "citations": list(dict.fromkeys(citations))})
-    return output
-
+        if (not isinstance(text, str) or not text.strip() or len(text) > 500
+                or not isinstance(citations, list) or not citations
+                or any(not isinstance(ref, str) or ref not in allowed_ids for ref in citations)
+                or not _numbers_supported(text, citations, texts)):
+            continue
+        output.append({"text": text.strip(), "citations": list(dict.fromkeys(citations))[:4]})
+    return output[:3]
 
 
 def validate_actions(payload, allowed_ids: set[str]) -> list[dict]:

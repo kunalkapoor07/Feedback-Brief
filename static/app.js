@@ -8,7 +8,6 @@ const upload = byId("csv-file");
 const uploadStatus = byId("upload-status");
 const reset = byId("reset");
 const submit = form.querySelector(".primary");
-const exampleButtons = [...document.querySelectorAll(".examples button")];
 const reportButton = byId("download-report");
 const csvButton = byId("download-csv");
 const actionButton = byId("download-actions");
@@ -16,11 +15,8 @@ const printButton = byId("print-report");
 const themeToggle = byId("theme-toggle");
 const claudeCode = byId("claude-code");
 const claudeButton = byId("run-claude");
-const examples = {
-  onboarding: "What blocks onboarding setup?",
-  reporting: "What problems appear in CSV exports?",
-  billing: "What happens after a payment retry?",
-};
+const FIRST_QUESTION = "What are the main complaints?";
+const CSV_BYTES = 2000000;
 let sampleStats;
 let csvText = null;
 let datasetName = "Synthetic sample";
@@ -29,6 +25,7 @@ let busy = false;
 let analysisType = "question";
 let columnMap = null;
 let pendingFile = null;
+let activeFile = null;
 let dashboard = null;
 let dashboardRequest = 0;
 let selectedTheme = "all";
@@ -61,8 +58,8 @@ async function request(url, data, method) {
 
 function setBusy(value) {
   busy = value;
-  for (const control of [upload, submit, scope, question, reset, claudeCode, claudeButton, ...exampleButtons, ...modeButtons, consent,
-    ...document.querySelectorAll(".topic-choice")]) control.disabled = value;
+  for (const control of [upload, submit, scope, question, reset, claudeCode, claudeButton, ...modeButtons, consent,
+    ...document.querySelectorAll(".topic-choice, .examples button"), byId("change-columns")]) control.disabled = value;
   for (const control of [...document.querySelectorAll("#mapping-form button, #mapping-form select"), byId("mapping-instruction"),
     byId("suggest-mapping"), byId("claude-username"), byId("session-login"), byId("session-logout"), byId("followup-input"), byId("followup-submit"), byId("followup-mode")]) control.disabled = value;
   submit.disabled = value || analysisType === "full";
@@ -95,7 +92,7 @@ function setMode(mode, clear = true) {
   analysisType = mode;
   modeButtons.forEach((button, index) => button.setAttribute("aria-pressed", String(index === ["question", "overview", "full"].indexOf(mode))));
   byId("question-label").textContent = mode !== "question" ? "What should the summary focus on?" : "What do you want to investigate?";
-  submit.textContent = mode === "overview" ? "Build evidence brief →" : mode === "full" ? "Use Claude below" : "Find evidence →";
+  submit.textContent = mode === "overview" ? "Build summary →" : mode === "full" ? "Use Claude below" : "Get answer →";
   submit.disabled = busy || mode === "full";
   if (mode !== "question") question.value = "Summarize key feedback themes, concerns, positive signals and next steps.";
   else if (question.value.startsWith("Summarize key feedback themes")) question.value = "";
@@ -109,10 +106,11 @@ modeButtons[2].addEventListener("click", () => setMode("full"));
 
 function updateDataset(info) {
   byId("dataset-label").textContent = datasetName;
-  byId("dataset-records").textContent = info.tickets;
-  byId("dataset-users").textContent = info.users;
+  byId("dataset-records").textContent = formatNumber(info.tickets);
+  byId("dataset-users").textContent = formatNumber(info.users);
   byId("dataset-user-caption").textContent = columnMap && !columnMap.user_id ? "Generated IDs" : "Users";
   byId("reset").hidden = csvText === null;
+  byId("change-columns").hidden = csvText === null;
   scope.replaceChildren(new Option("All topics", "all"), ...info.topics.map(topic => new Option(topic.name, topic.name)));
   byId("topics").replaceChildren(...info.topics.map(topic => {
     const item = node("li", undefined, "topic-row");
@@ -123,23 +121,17 @@ function updateDataset(info) {
     choice.addEventListener("click", () => {
       scope.value = scope.value === topic.name ? "all" : topic.name;
       syncTopicButtons();
-      refreshAnalytics();
-      if (question.value.trim().length >= 3 && analysisType !== "full") investigate();
-      else {
-        clearReport("Ask a question to search the selected topic.");
-        question.focus();
-      }
+      rescope();
     });
     const bar = node("progress", undefined, "topic-bar");
     bar.max = info.tickets;
     bar.value = topic.tickets;
     bar.setAttribute("aria-label", topic.name + " share of records");
-    choice.append(node("span", topic.name), node("span", String(topic.tickets)), bar);
+    choice.append(node("span", topic.name), node("span", formatNumber(topic.tickets)), bar);
     item.append(choice);
     return item;
   }));
   syncTopicButtons();
-  document.querySelector(".examples").hidden = csvText !== null;
   providerAvailable = Boolean(info.claude_available);
   byId("claude-panel").hidden = !providerAvailable;
   byId("followup-mode").querySelector('option[value="claude"]').disabled = !providerAvailable;
@@ -167,6 +159,7 @@ function clearReport(message, preserveConversation = false) {
   byId("assistant-panel").hidden = true;
   byId("coverage-panel").hidden = true;
   byId("ai-sentiment-panel").hidden = true;
+  byId("answer-panel").hidden = true;
   for (const id of ["ticket-count", "user-count", "result-count"]) byId(id).textContent = "–";
   byId("report-scope").textContent = "Results for the completed investigation";
   byId("report-question").hidden = true;
@@ -181,9 +174,10 @@ function clearReport(message, preserveConversation = false) {
   printButton.disabled = true;
 }
 
-function citationLinks(ids) {
+function citationLinks(ids, shown) {
   const links = node("span", undefined, "source-links");
   for (const id of ids) {
+    if (shown && !shown.has(id)) { links.append(node("span", id)); continue; }
     const link = node("a", id);
     link.href = "#source-" + encodeURIComponent(id);
     links.append(link);
@@ -191,16 +185,49 @@ function citationLinks(ids) {
   return links;
 }
 
+function questionButtons(questions) {
+  return questions.map(text => {
+    const button = node("button", text);
+    button.type = "button";
+    button.disabled = busy;
+    button.addEventListener("click", () => {
+      setMode("question", false);
+      question.value = text;
+      investigate();
+    });
+    return button;
+  });
+}
+
+function showAnswer(data) {
+  const answer = data.answer;
+  byId("answer-panel").hidden = !answer;
+  if (!answer) return;
+  const missed = data.mode === "no_match";
+  const shown = new Set(data.sources.map(source => source.id));
+  byId("answer-note").hidden = !answer.note;
+  byId("answer-note").textContent = answer.note || "";
+  byId("answer-headline").textContent = answer.headline;
+  byId("answer-points").replaceChildren(...answer.points.map(point => {
+    const item = node("li", point.text);
+    if (point.citations.length) item.append(citationLinks(point.citations, shown));
+    return item;
+  }));
+  byId("answer-method").hidden = missed;
+  byId("answer-suggestions").hidden = !missed;
+  byId("answer-suggestions").replaceChildren(...(missed ? questionButtons(data.suggested_questions || []) : []));
+}
+
 function showReport(data, asked, topicLabel) {
   analysis = {data, asked, topicLabel, datasetName};
   byId("report-scope").textContent = datasetName + " · " + topicLabel;
   byId("report-question").textContent = asked;
   byId("report-question").hidden = false;
-  byId("ticket-count").textContent = data.stats.tickets;
-  byId("user-count").textContent = data.stats.users;
+  byId("ticket-count").textContent = formatNumber(data.stats.tickets);
+  byId("user-count").textContent = formatNumber(data.stats.users);
   byId("result-count").textContent = data.sources.length;
   const messages = {
-    evidence: "Original feedback ranked by relevance.",
+    evidence: "Answer ready. The records behind it are listed below.",
     model: "Model summary with links to the retrieved records. Review the original evidence.",
     model_fallback: "A model summary is unavailable. Review the original feedback below.",
     claude: "Claude analyzed the selected records. Verify AI findings and recommendations against the original feedback.",
@@ -211,11 +238,12 @@ function showReport(data, asked, topicLabel) {
     claude_consent_required: "Confirm permission to share anonymized feedback with Anthropic before requesting AI analysis.",
     claude_denied: "The Claude access code did not match. The key-free results are shown below.",
     claude_unavailable: "Claude is unavailable for this dataset. The key-free results are shown below.",
-    claude_fallback: "Claude could not produce a supported summary. The key-free results are shown below.",
-    no_match: "No matching feedback. Try a more specific question or a different topic.",
+    claude_fallback: "Claude could not produce a supported summary. The local answer is shown below.",
+    no_match: "Nothing matched. Try one of the questions below.",
   };
   byId("status").textContent = (messages[data.mode] || "Analysis complete.") +
-    (data.analysis_type === "overview" ? " Overview uses " + data.sources.length + " of " + data.stats.tickets + " records in scope, balanced by topic where possible." : "");
+    (data.message && data.mode.startsWith("claude_") ? " " + data.message : "");
+  showAnswer(data);
   if (data.coverage) {
     const coverage = data.coverage;
     const covered = Number(coverage.analyzed_records || 0);
@@ -223,7 +251,7 @@ function showReport(data, asked, topicLabel) {
     byId("coverage-panel").hidden = false;
     byId("coverage-progress").max = Math.max(1,total);
     byId("coverage-progress").value = covered;
-    byId("coverage-text").textContent = covered + " of " + total + " records processed by successful AI batches · " +
+    byId("coverage-text").textContent = covered + " of " + total + " records processed by successful AI batches" + (coverage.sampled_records ? " (an even sample of " + coverage.sampled_records + " was sent)" : "") + " · " +
       (coverage.successful_batches ?? 0) + " / " + (coverage.total_batches ?? 0) + " batches completed.";
   }
   byId("ai-sentiment-panel").hidden = !data.ai_sentiment;
@@ -246,13 +274,12 @@ function showReport(data, asked, topicLabel) {
   byId("insights").replaceChildren();
   byId("sources").replaceChildren();
   const generated = data.claims.length > 0;
-  const summary = generated ? data.claims : data.brief.summary;
+  // The local answer already covers the key-free case.
+  const summary = generated ? data.claims : [];
   byId("summary-panel").hidden = !summary.length;
-  byId("summary-title").textContent = generated
-    ? (data.mode.startsWith("claude") ? "Claude summary" : "Model summary")
-    : "Key-free evidence summary";
+  byId("summary-title").textContent = data.mode.startsWith("claude") ? "Claude summary" : "Model summary";
   for (const claim of summary) {
-    const paragraph = node("p", generated ? claim.text : "“" + claim.text + "”", "claim");
+    const paragraph = node("p", claim.text, "claim");
     paragraph.append(citationLinks(claim.citations));
     byId("claims").append(paragraph);
   }
@@ -276,7 +303,8 @@ function showReport(data, asked, topicLabel) {
     const record = node("li", undefined, "record");
     record.id = "source-" + source.id;
     const heading = node("div", undefined, "record-heading");
-    heading.append(node("p", source.id + " · " + source.topic, "record-title"));
+    heading.append(node("p", [source.id, source.topic === "uncategorized" ? "" : source.topic, source.date,
+      source.rating === null || source.rating === undefined ? "" : "rated " + source.rating].filter(Boolean).join(" · "), "record-title"));
     if (navigator.clipboard?.writeText) {
       const copy = node("button", "Copy quote", "button secondary copy-source");
       copy.type = "button";
@@ -311,12 +339,17 @@ async function investigate(accessCode, useClaude = false) {
     question.focus();
     return;
   }
+  await runAnalysis({asked, type: analysisType, accessCode, useClaude});
+}
+
+async function runAnalysis({asked, type, accessCode, useClaude = false, scroll = true}) {
   const topicLabel = scope.selectedOptions[0].text;
   setBusy(true);
   byId("claude-status").textContent = "";
-  clearReport(useClaude ? (analysisType === "full" ? "Analyzing the dataset in batches. This may take a moment…" : "Searching and requesting a Claude summary…") : "Searching the feedback dataset…");
+  clearReport(useClaude ? (type === "full" ? "Analyzing the dataset in batches. This may take a moment…" : "Searching and requesting a Claude summary…") : "Reading the feedback…");
+  if (scroll) byId("results").scrollIntoView({block: "start"});
   try {
-    const payload = {question: asked, ...datasetPayload(), analysis_type: analysisType, consent_to_claude: consent.checked, use_claude: useClaude};
+    const payload = {question: asked, ...datasetPayload(), analysis_type: type, consent_to_claude: consent.checked, use_claude: useClaude};
     if (accessCode) payload.claude_access_code = accessCode;
     const data = await request("/api/ask", payload);
     showReport(data, asked, topicLabel);
@@ -329,6 +362,18 @@ async function investigate(accessCode, useClaude = false) {
   }
 }
 
+function summarizeDataset(scroll = true) {
+  return runAnalysis({asked: "Summary of " + (scope.value === "all" ? "all feedback" : scope.value), type: "overview", scroll});
+}
+
+// A new topic updates the dashboard and answers the current question again.
+function rescope() {
+  if (busy) return;
+  refreshAnalytics();
+  if (question.value.trim().length >= 3 && analysisType === "question") investigate();
+  else summarizeDataset();
+}
+
 function datasetPayload() {
   return {csv_text: csvText, topic: scope.value, column_map: columnMap};
 }
@@ -336,7 +381,7 @@ function datasetPayload() {
 function showMapping(metadata) {
   const fields = [
     ["feedback", "Feedback text (required)"], ["user_id", "Customer / user ID"],
-    ["topic", "Topic / category"], ["team", "Team"], ["feedback_id", "Feedback record ID"]
+    ["topic", "Topic / category"], ["rating", "Rating or score"], ["date", "Date"], ["team", "Team or store"], ["feedback_id", "Feedback record ID"]
   ];
   byId("mapping-fields").replaceChildren(...fields.map(([key, caption]) => {
     const label = node("label", caption);
@@ -350,7 +395,8 @@ function showMapping(metadata) {
     return label;
   }));
   byId("column-map-panel").hidden = false;
-  uploadStatus.textContent = "Review the suggested column mapping to import.";
+  uploadStatus.removeAttribute("data-error");
+  uploadStatus.textContent = "Check the columns, then import.";
 }
 
 async function importCsv(text, name, mapping) {
@@ -358,45 +404,79 @@ async function importCsv(text, name, mapping) {
   csvText = text;
   columnMap = mapping;
   datasetName = name;
+  activeFile = {text, name, mapping};
   pendingFile = null;
   byId("column-map-panel").hidden = true;
   updateDataset(summary);
   uploadStatus.removeAttribute("data-error");
-  uploadStatus.textContent = summary.tickets + " records from " +
-    (columnMap && !columnMap.user_id ? summary.users + " generated row identifiers loaded." : summary.users + " distinct users loaded.");
-  setMode("overview", false);
-  clearReport("Build an evidence brief or request a Claude analysis of your uploaded dataset.");
-  question.focus();
+  uploadStatus.textContent = formatNumber(summary.tickets) + " records loaded. Feedback column: “" + mapping.feedback + "”.";
+  const notes = summary.notes || [];
+  byId("upload-notes").replaceChildren(...notes.map(note => node("li", note)));
+  byId("upload-notes").hidden = !notes.length;
+  setMode("question", false);
+  question.value = "";
 }
 
-upload.addEventListener("change", async () => {
-  const file = upload.files[0];
+function decodeCsv(buffer) {
+  const bytes = new Uint8Array(buffer);
+  if (bytes[0] === 0xFF && bytes[1] === 0xFE) return new TextDecoder("utf-16le").decode(buffer);
+  if (bytes[0] === 0xFE && bytes[1] === 0xFF) return new TextDecoder("utf-16be").decode(buffer);
+  try { return new TextDecoder("utf-8", {fatal: true}).decode(buffer); }
+  catch { return new TextDecoder("windows-1252").decode(buffer); } // Excel's default on Windows.
+}
+
+function showUploadError(error) {
+  uploadStatus.dataset.error = "";
+  uploadStatus.textContent = error.message + " The previous dataset remains active.";
+}
+
+async function loadFile(file) {
   if (!file || busy) return;
+  let imported = false;
   setBusy(true);
   uploadStatus.removeAttribute("data-error");
-  uploadStatus.textContent = "Checking CSV columns…";
+  uploadStatus.textContent = "Reading " + file.name + "…";
   pendingFile = null;
   byId("column-map-panel").hidden = true;
   try {
-    if (!file.name.toLowerCase().endsWith(".csv") || file.size > 120000) throw new Error("Select a .csv file of 120 KB or less.");
-    const text = new TextDecoder("utf-8", {fatal: true}).decode(await file.arrayBuffer());
+    if (/\.xlsx?$/i.test(file.name)) throw new Error("This is an Excel workbook. In Excel choose File, Save As, CSV UTF-8, then upload that file.");
+    if (!/\.(csv|tsv|txt)$/i.test(file.name)) throw new Error("Choose a .csv file.");
+    if (file.size > CSV_BYTES) throw new Error("This file is " + (file.size / 1000000).toFixed(1) + " MB. The limit is 2 MB, so keep only the columns you need or fewer rows.");
+    const text = decodeCsv(await file.arrayBuffer());
     const metadata = await request("/api/columns", {csv_text: text});
-    const headers = metadata.headers.map(header => header.trim().toLowerCase());
-    const canonical = ["feedback","user_id","topic"].every(key => headers.includes(key)) &&
-      headers.every(header => ["feedback","user_id","topic","team","feedback_id"].includes(header));
-    if (canonical) await importCsv(text, file.name, null);
-    else {
+    if (metadata.suggested_mapping.feedback) {
+      await importCsv(text, file.name, metadata.suggested_mapping);
+      imported = true;
+    } else {
       pendingFile = {text, name: file.name};
       byId("mapping-instruction").value = "";
       showMapping(metadata);
+      uploadStatus.textContent = "Which column holds the feedback text? Choose it below, then import.";
     }
   } catch (error) {
-    uploadStatus.dataset.error = "";
-    uploadStatus.textContent = (error instanceof TypeError ? "Use a valid UTF-8 CSV file." : error.message) + " The previous dataset remains active.";
+    showUploadError(error);
   } finally {
     upload.value = "";
     setBusy(false);
   }
+  if (imported) await summarizeDataset();
+}
+
+upload.addEventListener("change", () => loadFile(upload.files[0]));
+const dropZone = document.querySelector(".upload-box");
+for (const type of ["dragenter", "dragover"]) dropZone.addEventListener(type, event => { event.preventDefault(); dropZone.classList.add("dragging"); });
+for (const type of ["dragleave", "drop"]) dropZone.addEventListener(type, () => dropZone.classList.remove("dragging"));
+dropZone.addEventListener("drop", event => { event.preventDefault(); loadFile(event.dataTransfer.files[0]); });
+
+byId("change-columns").addEventListener("click", async () => {
+  if (!activeFile || busy) return;
+  setBusy(true);
+  try {
+    const metadata = await request("/api/columns", {csv_text: activeFile.text, column_map: activeFile.mapping});
+    pendingFile = activeFile;
+    showMapping(metadata);
+  } catch (error) { showUploadError(error); }
+  finally { setBusy(false); }
 });
 
 byId("suggest-mapping").addEventListener("click", async () => {
@@ -412,7 +492,7 @@ byId("mapping-form").addEventListener("submit", async event => {
   event.preventDefault();
   if (!pendingFile || busy) return;
   const mapping = {};
-  for (const key of ["feedback","user_id","topic","team","feedback_id"]) {
+  for (const key of ["feedback","user_id","topic","rating","date","team","feedback_id"]) {
     const value = byId("map-" + key).value;
     if (value) mapping[key] = value;
   }
@@ -420,10 +500,12 @@ byId("mapping-form").addEventListener("submit", async event => {
     uploadStatus.textContent = "Use a different CSV column for each mapped field.";
     return;
   }
+  let imported = false;
   setBusy(true);
-  try { await importCsv(pendingFile.text, pendingFile.name, mapping); }
-  catch (error) { uploadStatus.dataset.error = ""; uploadStatus.textContent = error.message; }
+  try { await importCsv(pendingFile.text, pendingFile.name, mapping); imported = true; }
+  catch (error) { showUploadError(error); }
   finally { setBusy(false); }
+  if (imported) await summarizeDataset();
 });
 byId("cancel-mapping").addEventListener("click", () => {
   pendingFile = null;
@@ -478,12 +560,13 @@ reportButton.addEventListener("click", () => {
     lines.push("", "## Claude sentiment classification", "", "- Classified: " + data.ai_sentiment.classified + " / " + data.ai_sentiment.total,
       ...sentiments.map(key => "- " + titleCase(key) + ": " + (data.ai_sentiment.counts?.[key] || 0)));
   }
+  if (data.answer) {
+    lines.push("", "## Answer", "", ...(data.answer.note ? [escapeMarkdown(data.answer.note), ""] : []), escapeMarkdown(data.answer.headline), "",
+      ...data.answer.points.map(point => "- " + escapeMarkdown(point.text) + (point.citations.length ? " (" + point.citations.map(escapeMarkdown).join(", ") + ")" : "")));
+  }
   if (data.claims.length) {
     lines.push("", data.mode.startsWith("claude") ? "## Claude summary" : "## Model summary", "", ...data.claims.map(claim =>
       "- " + escapeMarkdown(claim.text) + " (" + claim.citations.map(escapeMarkdown).join(", ") + ")"));
-  } else if (data.brief.summary.length) {
-    lines.push("", "## Key-free evidence summary", "", ...data.brief.summary.map(item =>
-      "- “" + escapeMarkdown(item.text) + "” (" + item.citations.map(escapeMarkdown).join(", ") + ")"));
   }
   const actions = reportActions(data);
   if (actions.length) {
@@ -554,49 +637,35 @@ claudeButton.addEventListener("click", () => {
 });
 scope.addEventListener("change", () => {
   syncTopicButtons();
-  refreshAnalytics();
-  clearReport("Run the question again to search the selected topic.");
+  rescope();
 });
-for (const button of exampleButtons) {
-  button.addEventListener("click", () => {
-    const topic = button.dataset.topic;
-    setMode("question", false);
-    question.value = examples[topic];
-    scope.value = topic;
-    syncTopicButtons();
-    refreshAnalytics();
-    investigate();
-  });
-}
-
 async function loadSample() {
   setBusy(true);
   try {
     sampleStats ||= await request("/api/overview");
     csvText = null;
     columnMap = null;
-    pendingFile = null;
+    pendingFile = activeFile = null;
     byId("column-map-panel").hidden = true;
+    byId("upload-notes").hidden = true;
     datasetName = "Synthetic sample";
     updateDataset(sampleStats);
     uploadStatus.textContent = "";
     uploadStatus.removeAttribute("data-error");
     setMode("question", false);
-    question.value = examples.onboarding;
+    question.value = FIRST_QUESTION;
   } catch {
     clearReport("The sample dataset could not load. Refresh or upload a CSV.");
     return;
   } finally {
     setBusy(false);
   }
-  investigate();
+  runAnalysis({asked: FIRST_QUESTION, type: "question", scroll: false});
 }
 reset.addEventListener("click", () => {
   loadSample();
   upload.focus();
 });
-loadSample();
-
 
 // Dashboard: each request is tied to the current scope, and stale responses are discarded.
 const sentiments = ["positive", "negative", "neutral", "mixed"];
@@ -640,7 +709,14 @@ function renderAnalytics() {
   byId("analytics-negative").textContent = percentage(counts.negative, total) + "%";
   byId("positive-count").textContent = formatNumber(counts.positive) + " records";
   byId("negative-count").textContent = formatNumber(counts.negative) + " records";
-  byId("analytics-themes").textContent = data.themes?.length || 0;
+  const rating = data.rating;
+  byId("fourth-label").textContent = rating ? "Average rating" : "Detected themes";
+  byId("analytics-themes").textContent = rating ? rating.average.toFixed(2) : data.themes?.length || 0;
+  byId("fourth-note").textContent = rating ? formatNumber(rating.rated) + " rated records" : "Grouped by wording";
+  byId("suggestions").replaceChildren(...questionButtons(data.suggested_questions || []));
+  renderRatings(rating);
+  renderTrend(data.trend);
+  byId("extra-charts").hidden = byId("rating-panel").hidden && byId("trend-panel").hidden;
   byId("sentiment-bar").setAttribute("aria-label", sentiments.map(key => titleCase(key) + ": " + formatNumber(counts[key]) + " records").join(", "));
   byId("sentiment-bar").replaceChildren(...sentiments.filter(key => counts[key]).map(key => {
     const segment = node("span", undefined, key);
@@ -662,8 +738,8 @@ function renderAnalytics() {
     item.append(button);
     return item;
   }));
-  const themes = [...(data.themes || [])].sort((a,b) => b.count-a.count);
-  const max = themes[0]?.count || 1;
+  const themes = [...(data.themes || [])].sort((a,b) => (a.name === "Other feedback") - (b.name === "Other feedback") || b.count-a.count);
+  const max = Math.max(1, ...themes.slice(0,6).map(theme => theme.count));
   byId("theme-bars").replaceChildren(...themes.slice(0,6).map(theme => {
     const button = node("button", undefined, "bar-button");
     button.type = "button";
@@ -695,12 +771,56 @@ function renderAnalytics() {
   if (!priorities.length) {
     const row=node("tr"); const cell=node("td","No priorities in scope."); cell.colSpan=4; row.append(cell); byId("priority-rows").append(row);
   }
-  byId("analytics-status").textContent = "All " + formatNumber(data.coverage?.analyzed ?? total) + " of " + formatNumber(data.coverage?.total ?? total) + " scoped records examined by local heuristics.";
+  byId("analytics-status").textContent = formatNumber(data.coverage?.analyzed ?? total) + " of " + formatNumber(data.coverage?.total ?? total) + " records in scope were read.";
   byId("analytics-content").hidden = false;
   byId("export-xlsx").disabled = false;
   byId("export-pdf").disabled = false;
   byId("save-snapshot").disabled = false;
   renderRecords();
+}
+
+function renderRatings(rating) {
+  const values = [...(rating?.distribution || [])].reverse();
+  byId("rating-panel").hidden = !values.length;
+  const most = Math.max(1, ...values.map(item => item.count));
+  byId("rating-bars").replaceChildren(...values.map(item => {
+    const row = node("div", undefined, "rating-row");
+    const track = node("span", undefined, "bar-track");
+    const bar = node("span", undefined, "bar-fill");
+    bar.style.width = item.count / most * 100 + "%";
+    track.append(bar);
+    row.append(node("span", String(item.rating)), track, node("strong", formatNumber(item.count) + " · " + percentage(item.count, rating.rated) + "%"));
+    return row;
+  }));
+}
+
+function renderTrend(trend) {
+  byId("trend-panel").hidden = !trend;
+  if (!trend) return;
+  const adverse = period => period.negative + period.mixed;
+  const describe = period => period.period + ": " + percentage(adverse(period), period.count) + "% (" + formatNumber(adverse(period)) + " of " + formatNumber(period.count) + " records)";
+  const hint = "One bar per " + trend.unit + ". Point at a bar for its numbers.";
+  const readout = byId("trend-readout");
+  readout.textContent = hint;
+  byId("trend-bars").replaceChildren(...trend.periods.map(period => {
+    const column = node("button", undefined, "trend-column");
+    column.type = "button";
+    column.setAttribute("aria-label", describe(period));
+    const bar = node("span");
+    bar.style.height = adverse(period) / period.count * 100 + "%";
+    column.append(bar);
+    for (const type of ["mouseenter", "focus"]) column.addEventListener(type, () => { readout.textContent = describe(period); });
+    for (const type of ["mouseleave", "blur"]) column.addEventListener(type, () => { readout.textContent = hint; });
+    return column;
+  }));
+  const periods = trend.periods;
+  byId("trend-labels").replaceChildren(node("span", periods[0].period), node("span", periods[periods.length - 1].period));
+  byId("trend-rows").replaceChildren(...periods.map(period => {
+    const row = node("tr");
+    row.append(node("td", period.period), node("td", formatNumber(period.count)), node("td", formatNumber(adverse(period)) + " · " + percentage(adverse(period), period.count) + "%"),
+      node("td", period.average_rating === null ? "–" : period.average_rating.toFixed(2)));
+    return row;
+  }));
 }
 
 function filterTheme(name) {
@@ -727,8 +847,9 @@ function renderRecords() {
     const row = node("tr");
     const recordCell = node("td");
     const detail = node("details");
-    const summary = node("summary",String(record.id || "Record"));
-    detail.append(summary,node("p",record.text || "No excerpt available."));
+    const text = record.text || "No text available.";
+    const summary = node("summary", text.length > 70 ? text.slice(0,70).trimEnd() + "…" : text);
+    detail.append(summary, node("p", [record.id, record.date, record.rating === null ? "" : "rated " + record.rating].filter(Boolean).join(" · ") + "\n" + text));
     recordCell.append(detail);
     const tagCell = node("td");
     tagCell.append(node("span",titleCase(record.sentiment),"tag " + (sentiments.includes(record.sentiment) ? record.sentiment : "neutral")));
@@ -874,13 +995,14 @@ byId("session-logout").addEventListener("click",async () => {
 
 function appendConversation(asked,data) {
   conversation.push({role:"user",content:asked});
-  const summary = data.claims?.length ? data.claims : data.brief?.summary || [];
+  const answer = data.answer || {headline: "", points: []};
+  const summary = data.claims?.length ? data.claims : [{text: answer.headline, citations: []}, ...answer.points.slice(0,3)];
   const content = summary.map(item => item.text).join("\n").slice(0,1000) || "No supported answer was found.";
   conversation.push({role:"assistant",content});
   conversation = conversation.slice(-8);
   for (const [role,message] of [["user",asked],["assistant",content]]) {
     const element = node("article",undefined,"chat-message " + role);
-    element.append(node("strong",role === "user" ? "You" : data.mode.startsWith("claude") ? "Claude / fallback" : "Evidence"),node("p",message));
+    element.append(node("strong",role === "user" ? "You" : data.mode.startsWith("claude") ? "Claude" : "Answer"),node("p",message));
     if (role === "assistant") {
       const ids = [...new Set(summary.flatMap(item => item.citations || []))];
       // Older conversation messages retain readable IDs without stale anchor links.
@@ -918,10 +1040,11 @@ byId("followup-form").addEventListener("submit",async event => {
     showReport(data,asked,scope.selectedOptions[0].text);
     appendConversation(asked,data);
     byId("followup-input").value = "";
-    byId("followup-status").textContent = data.mode === "claude_denied" ? "Sign in again or use a valid access code; evidence is shown." : "Answer and evidence updated.";
+    byId("followup-status").textContent = data.mode === "claude_denied" ? "Sign in again or use a valid access code; evidence is shown." : "Answer updated above.";
     if (data.mode === "claude_denied") getSession();
   } catch (error) { byId("followup-status").textContent = error.message; }
   finally { setBusy(false); }
 });
 
 getSession();
+loadSample();

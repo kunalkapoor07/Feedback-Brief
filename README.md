@@ -1,17 +1,18 @@
 # Feedback Brief
 
-The **Action plan CSV** exports suggested owners, follow-up steps, measures, cited user counts and source IDs from the current report. Repeat feedback from the same cited user counts once. Use the export as a review queue. The displayed owner is a suggestion, and cited counts describe the linked records only.
+Upload a CSV of reviews, survey answers or support tickets, ask a question, and get an answer with the records behind it. It works without an API key.
 
-A Voice of Customer (VoC) intelligence workspace for turning anonymized customer feedback into evidence-linked product decisions. The synthetic sample includes 20 records across onboarding, reporting, billing, and collaboration. No API key is needed for local analytics and evidence search.
+**Live demo:** https://feedback-brief-nine.vercel.app
 
 ## Features
 
-- **Full dataset analytics**: exact record/user counts, positive/negative/neutral/mixed sentiment, automatically discovered primary themes, directional priority scores, actionable next checks, searchable feedback.
-- **Flexible CSV ingestion**: canonical or common alias headers, manual mapping, natural-language mapping such as `Comment as feedback; Category as topic`, clear validation and metadata warnings.
-- **Evidence search**: question retrieval using local hashed word-count embeddings via LangChain, with original record citations and no-match fallback.
-- **Claude analysis**: opt-in cited answers, proposed next steps, validation measures, and a grounded follow-up conversation. Full analysis submits every selected record in bounded batches, validates claim citations and per-record AI sentiment, and discloses partial results separately.
+- **Answers to everyday questions**: complaints, praise, what to fix first, ratings, trends, comparisons between topics, and any subject such as "delivery". Every number is counted from the records and every point links to its sources. If nobody mentions the subject, the answer says so. Common Hinglish questions work too ("kya dikkat hai?").
+- **Any CSV**: columns are recognized from their names and contents, and a report appears right after upload. Commas, semicolons, tabs, blank or repeated headers, Excel's Windows encoding and incomplete rows are handled, and anything skipped is reported. **Change columns** corrects a wrong guess.
+- **Dashboard**: sentiment, themes, rating distribution, negative share over time, priorities and a searchable record list.
+- **Claude analysis**: opt-in cited answers, proposed next steps, validation measures, and a grounded follow-up conversation. Full analysis sends records in at most eight batches (larger datasets are sampled evenly), validates claim citations and per-record AI sentiment, and discloses partial results separately.
 - **Comparison**: aggregate-only snapshots for historical comparison in the user's browser. No original records or provider credentials are saved in history.
 - **Exports**: genuine XLSX analytics workbook, downloadable analytics PDF, Markdown briefs, evidence CSV, and browser print/PDF. Formula-like spreadsheet values are neutralized.
+- **Action plan CSV**: suggested owner, next step, measure, cited customers and source IDs. Treat it as a review queue.
 - **Workspace access**: server-side access codes, signed HttpOnly session cookies, optional named workspace accounts, and configurable process-local quotas.
 
 ## Run locally
@@ -24,11 +25,22 @@ python -m uvicorn app:app --host 127.0.0.1 --port 8000
 python -m unittest -v
 ```
 
-Visit http://127.0.0.1:8000. Try exploring the demo topics, uploading the included CSV template, or asking what problems appear in CSV exports.
+Visit http://127.0.0.1:8000, upload a CSV and ask "What are the main complaints?"
 
 ## CSV format
 
-UTF-8, up to 300 rows and 120 KB. Recommended columns: `user_id`, `topic`, `feedback`; optional `feedback_id` and `team`. Other column names can be mapped. Explicit mapping can omit user/topic columns: generated row identifiers do **not** establish unique customers; missing topics become uncategorized. Explicit IDs must be unique, up to 40 ASCII letters, digits, dashes or underscores. Feedback text is limited to 1200 characters per row. Remove confidential/personal details even from record IDs, questions and feedback text.
+Up to 5,000 rows and 2 MB, with column names in the first row. Only a feedback text column is required.
+
+| Field | Used for | Names recognized, for example |
+|---|---|---|
+| Feedback | Everything | `feedback`, `review`, `comment`, `reviewText`, "What can we improve?" |
+| Rating | Average, distribution, clearer sentiment | `rating`, `stars`, `score`, `overall`, `nps` |
+| Date | Trend | `date`, `created_at`, `timestamp` |
+| Topic | Filters and comparisons | `topic`, `category`, `product` |
+| Customer | Distinct customer counts | `user_id`, `customer_id`, `name` |
+| Team, record ID | Search and citations | `team`, `store`, `id` |
+
+Ratings may be 1 to 5, 0 to 10 or 0 to 100, and higher must mean better. Dates such as 03/04/2026 are read as day/month/year unless the column shows otherwise. Remove personal details before uploading, including from the feedback text.
 
 ## Deploy and configure Claude
 
@@ -48,20 +60,22 @@ Configure server-side environment variables in Vercel Project Settings → Envir
 | `CLAUDE_GLOBAL_CALLS_PER_MINUTE` | Default 60. |
 | `CLAUDE_GLOBAL_CALLS_PER_DAY` | Default 800. |
 
-Sign in to Claude AI analysis with the workspace code (or use a configured named account). For uploaded datasets explicitly confirm that feedback is anonymized and permitted to be shared with Anthropic. Claude receives the question and selected record IDs/text, not separate user IDs or team fields. Full analysis may make multiple model calls. Existing evidence search stays available when credentials are unavailable, limits are reached, or the provider fails. Configure provider-side budget limits; local quota state is **not durable or shared across Vercel instances**. For production, use a shared rate-limit store and a real identity provider.
+Sign in to Claude AI analysis with the workspace code (or use a configured named account). For uploaded datasets explicitly confirm that feedback is anonymized and permitted to be shared with Anthropic. Claude receives the question and selected record IDs/text, not separate user IDs or team fields. Full analysis may make multiple model calls. Local answers stay available when credentials are unavailable, limits are reached, or the provider fails. Configure provider-side budget limits; local quota state is **not durable or shared across Vercel instances**. For production, use a shared rate-limit store and a real identity provider.
 
 ## What the results mean
 
 - Exact counts describe records and **supplied identifiers** in scope, not a representative sample of customers.
-- Local sentiment uses English lexical signals and negation; it can miss irony, context and domain language. Local themes use keyword rules and weighted-term clustering. Priority is directional: adverse share (45%), affected scope share (30% scoped user identifiers), severe complaint share (25%); mixed sentiment contributes half adverse weight. This is not an AI-predicted business-impact score.
-- Question mode selects up to four lexical matches. Overview chooses up to twelve topic-balanced records. Full mode uses all scoped rows, in batches capped at 50 rows and 24KB of raw input with up to four concurrent calls. A failed batch is disclosed; successful batches' headline findings are selected across batches rather than a model-generated global ranking.
+- Local sentiment uses the [VADER](https://github.com/cjhutto/vaderSentiment) lexicon with added product and Hinglish words. A clear customer rating settles vague text, and text that contradicts its rating is labeled mixed. On 1,000 held-out Amazon and Yelp sentences from the UCI Sentiment Labelled Sentences set, 79% of labels were right (the earlier word list: 44%). It still misses sarcasm and unusual wording.
+- Themes come from keyword rules, then from words that other records share. Priority is directional: complaint volume relative to the largest theme (50%), adverse share (30%) and severe complaint share (20%). It does not predict business impact.
+- Questions are read by rules, not by a language model. A question outside the listed types is treated as a search for its words.
+- Answers count every matching record and list up to eight of them. The summary lists up to twelve. Full mode sends batches of at most 50 rows and 24 KB to Claude, with up to four calls at once. A failed batch is disclosed, and headline findings are picked across batches rather than ranked by a model.
 - Claude labels are validated separately from claim coverage. Citation validation checks ID membership, not semantic truth: human review remains necessary.
 - Follow-up context includes at most three prior user questions, never previous AI assertions as evidence.
 - No server-side persistence for feedback. CSV data is kept in the open tab and sent to the server for each requested analysis. Aggregate comparison snapshots are browser-local; users control retention.
 
 ## Automated checks
 
-`python -m unittest -v` covers CSV constraints, mapping, source retrieval, every-record analytics, sentiment/priority, 300-record batches, partial failures, AI label coverage, quota reservations, session login/logout, export file integrity, formula-injection prevention and mocked provider behavior. Live Claude verification needs the actual configured API key and workspace authorization.
+`python -m unittest -v` covers CSV constraints, mapping, question answering, every-record analytics, sentiment/priority, ratings, trends, batches, partial failures, AI label coverage, quota reservations, session login/logout, export file integrity, formula-injection prevention and mocked provider behavior. Live Claude verification needs the actual configured API key and workspace authorization.
 
 ## API
 

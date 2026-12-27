@@ -85,3 +85,27 @@ footer{font-size:.78rem;padding:22px 0 30px}
 .action-meta span { padding: 2px 7px; border-radius: 5px; background: var(--raised); color: var(--muted); font-size: .75rem; }
 .insight-card { overflow-wrap: anywhere; }
 @media print { #download-actions { display: none; } }
+
+/* Answer, upload and trend blocks */
+.answer-panel { margin-top: 14px; padding: 16px 18px; border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 0 12px 12px 0; background: var(--accent-wash); }
+.answer-panel h3 { margin: 0; font-size: 1.12rem; line-height: 1.4; overflow-wrap: anywhere; }
+.answer-panel ul { margin: 12px 0 0; padding-left: 20px; display: grid; gap: 8px; font-size: .9rem; overflow-wrap: anywhere; }
+.answer-panel ul:empty { display: none; }
+.answer-panel > .small { margin-top: 12px; }
+.answer-note { margin-bottom: 8px; font-size: .88rem; font-weight: 650; }
+.examples button { text-align: left; }
+.upload-box.dragging { border-color: var(--accent); background: var(--accent-wash); }
+#upload-status[data-error] { border: 1px solid currentColor; border-radius: 8px; padding: 8px 10px; font-weight: 600; }
+.upload-notes { margin: 0 0 10px; padding-left: 18px; }
+.rating-row { display: grid; grid-template-columns: 34px minmax(0,1fr) 92px; gap: 10px; align-items: center; font-size: .82rem; font-variant-numeric: tabular-nums; }
+.rating-row .bar-track { grid-column: auto; }
+.rating-row strong { white-space: nowrap; font-size: .8rem; text-align: right; }
+.trend-plot { display: grid; grid-template-columns: 34px minmax(0,1fr); gap: 6px; height: 132px; }
+.trend-axis { display: flex; flex-direction: column; justify-content: space-between; text-align: right; font-size: .7rem; line-height: 1; color: var(--muted); }
+.trend-bars { display: flex; gap: 2px; align-items: stretch; border-bottom: 1px solid var(--control-line); background: linear-gradient(var(--line),var(--line)) 0 0/100% 1px no-repeat, linear-gradient(var(--line),var(--line)) 0 50%/100% 1px no-repeat; }
+.trend-column { flex: 1; min-width: 0; max-width: 44px; display: flex; align-items: flex-end; justify-content: center; padding: 0; border: 0; background: none; }
+.trend-column span { display: block; width: 100%; max-width: 24px; min-height: 1px; background: var(--negative-fill); border-radius: 4px 4px 0 0; }
+.trend-column:hover, .trend-column:focus-visible { background: var(--raised); }
+.trend-labels { display: flex; justify-content: space-between; margin: 4px 0 8px 40px; font-size: .7rem; color: var(--muted); }
+.breakdown #topics { max-height: 420px; overflow: auto; }
+@media print { .answer-panel { background: #fff; } #answer-suggestions { display: none; } }

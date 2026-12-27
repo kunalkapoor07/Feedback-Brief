@@ -2,7 +2,6 @@ import json
 import os
 from pathlib import Path
 from dataclasses import asdict
-import secrets
 from typing import Literal
 
 import httpx
@@ -14,12 +13,13 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field, field_validator
 
-from feedback import CSV_LIMIT, TICKETS, TOPICS, parse_csv, retrieve, stats, overview_sources, inspect_csv, parse_mapping_instruction
+from answers import answer_question, plan_actions, suggested_questions, summarize
+from feedback import CSV_LIMIT, TICKETS, TOPICS, load_csv, parse_csv, stats, overview_sources, inspect_csv, parse_mapping_instruction
 from insights import ACTION_OWNERS, build_brief, describe_actions, validate_claims, validate_actions
 from analytics import analyze_dataset
 from reporting import xlsx_report, pdf_report
-from ai_workflows import (batch_request_count, contextual_question, grounded_followup,
-                          run_batch_analysis, reserve_ai_requests, RateLimitExceeded)
+from ai_workflows import (batch_request_count, grounded_followup,
+                          run_batch_analysis, select_for_ai, reserve_ai_requests, RateLimitExceeded)
 from workspace_auth import (accounts, authenticate, allow_login_attempt, issue_session,
                             verify_session, COOKIE_NAME, SESSION_SECONDS)
 
@@ -47,7 +47,7 @@ class Question(BaseModel):
     claude_access_code: str | None = Field(default=None, max_length=256)
     consent_to_claude: bool = False
     analysis_type: Literal["question", "overview", "full"] = "question"
-    column_map: dict[str, str] | None = Field(default=None, max_length=5)
+    column_map: dict[str, str] | None = Field(default=None, max_length=7)
     history: list[ConversationTurn] = Field(default_factory=list, max_length=12)
     use_claude: bool = False
 
@@ -59,7 +59,7 @@ class Question(BaseModel):
 
 class DatasetInput(BaseModel):
     csv_text: str = Field(min_length=1, max_length=CSV_LIMIT)
-    column_map: dict[str, str] | None = Field(default=None, max_length=5)
+    column_map: dict[str, str] | None = Field(default=None, max_length=7)
 
 
 class ColumnsInput(DatasetInput):
@@ -69,7 +69,7 @@ class ColumnsInput(DatasetInput):
 class ScopeInput(BaseModel):
     csv_text: str | None = Field(default=None, max_length=CSV_LIMIT)
     topic: str = Field(default="all", max_length=60)
-    column_map: dict[str, str] | None = Field(default=None, max_length=5)
+    column_map: dict[str, str] | None = Field(default=None, max_length=7)
 
 
 class LoginInput(BaseModel):
@@ -85,7 +85,36 @@ def uploaded_tickets(text, column_map=None):
 
 
 def validated_claims(payload, sources: list[dict]) -> list[dict]:
-    return validate_claims(payload, {source["id"] for source in sources})
+    return validate_claims(payload, {source["id"] for source in sources},
+                           {source["id"]: source.get("text", "") for source in sources})
+
+
+def read_json(answer: str):
+    """Read the JSON object in a model reply, with or without a code fence around it."""
+    start, end = answer.find("{"), answer.rfind("}")
+    if start < 0 or end < start:
+        raise ValueError("The reply has no JSON object.")
+    return json.loads(answer[start:end + 1])
+
+
+def provider_problem(error: Exception) -> str:
+    """Explain a failed Claude request without exposing the provider's raw message."""
+    if isinstance(error, httpx.TimeoutException):
+        return "Claude took too long to reply. Try again, or choose one topic."
+    if isinstance(error, httpx.HTTPStatusError):
+        status = error.response.status_code
+        if status in (401, 403):
+            return "Anthropic rejected the API key. Check ANTHROPIC_API_KEY in the server settings."
+        if status == 404:
+            return "The configured Claude model was not found. Check ANTHROPIC_MODEL in the server settings."
+        if status == 400 and "credit" in error.response.text.casefold():
+            return "The Anthropic account has no credit left. Add credit, then try again."
+        if status in (429, 529):
+            return "Claude is busy or the account limit was reached. Try again in a minute."
+        return f"Anthropic returned an error (HTTP {status})."
+    if isinstance(error, httpx.HTTPError):
+        return "The server could not reach Anthropic."
+    return "Claude replied in a format that could not be checked against the feedback."
 
 
 def claude_available() -> bool:
@@ -95,7 +124,7 @@ def claude_available() -> bool:
 def summarize_with_claude(question: str, sources: list[dict], overview: bool = False, batch_labels: bool = False):
     messages = PROMPT.format_messages(
         question=question,
-        sources=json.dumps([{"id": row["id"], "text": row["text"]} for row in sources]),
+        sources=json.dumps([{"id": row["id"], "text": row["text"][:1500]} for row in sources]),
     )
     response = httpx.post(
         "https://api.anthropic.com/v1/messages",
@@ -115,7 +144,7 @@ def summarize_with_claude(question: str, sources: list[dict], overview: bool = F
                 "\"actions\":[{\"title\":\"short title\",\"action\":\"specific proposed next step\","
                 "\"measure\":\"metric or validation method\",\"owner\":\"suggested team\",\"citations\":[\"exact ID\"]}]}. "
                 "Suggested owner must be one of: " + ", ".join(ACTION_OWNERS) + ". "
-                "Use one to three claims, no numerical counts or digits in claims, and up to three proposed actions. "
+                "Use one to three claims, no counts in claims, and no digits unless they are copied from a cited record, and up to three proposed actions. "
                 "Cite one to four exact supplied IDs for each item. Return empty arrays if evidence is insufficient. "
                 + ("Summarize recurring themes across all supplied excerpts, not just lexical matches; avoid broader prevalence claims." if overview else "")
                 + (' In the same JSON object include "record_labels": [{"id":"exact ID","sentiment":"positive|negative|neutral|mixed"}]. '
@@ -125,14 +154,14 @@ def summarize_with_claude(question: str, sources: list[dict], overview: bool = F
             ),
             "messages": [{"role": "user", "content": messages[1].content}],
         },
-        timeout=15,
+        timeout=90 if batch_labels else 45,
     )
     response.raise_for_status()
     payload = response.json()
     if payload.get("stop_reason") != "end_turn":
         return ([], [], []) if batch_labels else ([], [])
     answer = "".join(block["text"] for block in payload["content"] if block["type"] == "text")
-    parsed = json.loads(answer)
+    parsed = read_json(answer)
     result = (validated_claims(parsed, sources), validate_actions(parsed, {row["id"] for row in sources}))
     if batch_labels:
         return (*result, parsed.get("record_labels", []) if isinstance(parsed, dict) else [])
@@ -150,12 +179,16 @@ def health():
 
 @app.get("/api/overview")
 def overview(topic: Topic = "all"):
-    return {**stats(topic), "available_topics": TOPICS, "claude_available": claude_available()}
+    return {**stats(topic), "notes": [], "available_topics": TOPICS, "claude_available": claude_available()}
 
 
 @app.post("/api/dataset")
 def preview_dataset(dataset: DatasetInput):
-    return {**stats(tickets=uploaded_tickets(dataset.csv_text, dataset.column_map)), "claude_available": claude_available()}
+    try:
+        tickets, notes = load_csv(dataset.csv_text, dataset.column_map)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return {**stats(tickets=tickets), "notes": notes, "claude_available": claude_available()}
 
 
 @app.post("/api/columns")
@@ -179,7 +212,8 @@ def scoped_tickets(dataset):
 
 @app.post("/api/analytics")
 def analytics(dataset: ScopeInput):
-    return analyze_dataset(scoped_tickets(dataset), dataset.topic)
+    result = analyze_dataset(scoped_tickets(dataset), dataset.topic)
+    return {**result, "suggested_questions": suggested_questions(result)}
 
 
 @app.post("/api/export/xlsx")
@@ -224,23 +258,39 @@ def logout(response: Response):
 def ask(query: Question, request: Request):
     tickets = scoped_tickets(query)
     scope = stats(query.topic, tickets)
-    full_sources = [asdict(ticket) for ticket in tickets if query.topic == "all" or ticket.topic == query.topic]
-    retrieval_question = contextual_question(query.question, query.history)
-    sources = (overview_sources(query.topic, tickets) if query.analysis_type in ("overview", "full")
-               else retrieve(retrieval_question, query.topic, tickets))
+    scoped = [ticket for ticket in tickets if query.topic == "all" or ticket.topic == query.topic]
+    full_sources = [asdict(ticket) for ticket in scoped]
+    analysis = analyze_dataset(tickets, query.topic)
+    wants_claude = query.claude_access_code is not None or query.use_claude
+    overview = query.analysis_type in ("overview", "full")
+    earlier = [turn.content for turn in query.history if turn.role == "user"][-3:]
+    if overview:
+        answer = summarize(scoped, analysis)
+        # Show the cited records, then a topic-balanced sample of the rest.
+        balanced = overview_sources(query.topic, tickets, 40 if wants_claude else 12)
+        sources = list({row["id"]: row for row in [asdict(ticket) for ticket in answer["sources"]] + balanced}.values())
+        sources = sources[:40 if wants_claude else 12]
+    else:
+        answer = answer_question(query.question, scoped, analysis, earlier, source_limit=30 if wants_claude else 8)
+        sources = [asdict(ticket) for ticket in answer["sources"]]
+    brief = build_brief(sources)
+    if answer["intent"] not in ("search", "no_match"):
+        brief["actions"] = plan_actions(analysis, sources)
     result = {
-        "sources": sources, "claims": [], "stats": scope, "brief": build_brief(sources),
-        "mode": "evidence" if sources else "no_match",
+        "sources": sources, "claims": [], "stats": scope, "brief": brief,
+        "answer": {key: answer[key] for key in ("intent", "headline", "points", "note")},
+        "suggested_questions": suggested_questions(analysis),
+        "mode": "no_match" if answer["intent"] == "no_match" else "evidence",
         "analysis_type": query.analysis_type,
-        "evidence_limit": 12 if query.analysis_type in ("overview", "full") else 4,
+        "evidence_limit": 12 if overview else 8,
         "ai_actions": [],
     }
     if query.analysis_type == "full":
-        result["analytics"] = analyze_dataset(tickets, query.topic)
+        result["analytics"] = analysis
         result["coverage"] = {"total_records": len(full_sources), "analyzed_records": 0,
                               "failed_records": 0, "successful_batches": 0, "total_batches": 0,
                               "complete": False, "method": "Local analytics covers every in-scope record; AI not requested."}
-    if query.claude_access_code is not None or query.use_claude:
+    if wants_claude:
         if not claude_available():
             return {**result, "mode": "claude_unavailable"}
         username = verify_session(request.cookies.get(COOKIE_NAME))
@@ -252,13 +302,29 @@ def ask(query: Question, request: Request):
             return {**result, "mode": "claude_consent_required"}
         if not sources:
             return result
+        ai_sources = select_for_ai(full_sources)
+        problems = []
         try:
-            reserve_ai_requests("account:" + username, batch_request_count(full_sources) if query.analysis_type == "full" else 1)
+            reserve_ai_requests("account:" + username, batch_request_count(ai_sources) if query.analysis_type == "full" else 1)
         except RateLimitExceeded as error:
             return {**result, "mode": "claude_rate_limited", "retry_after": error.retry_after,
                     "message": str(error)}
         if query.analysis_type == "full":
-            batch = run_batch_analysis(query.question, full_sources, summarize_batch_with_claude)
+            def summarize_batch(*arguments):
+                try:
+                    return summarize_batch_with_claude(*arguments)
+                except Exception as error:
+                    problems.append(provider_problem(error))
+                    raise
+
+            batch = run_batch_analysis(query.question, ai_sources, summarize_batch)
+            left_out = len(full_sources) - len(ai_sources)
+            if left_out:
+                batch["coverage"].update(total_records=len(full_sources), sampled_records=len(ai_sources), complete=False)
+                if batch["mode"] == "claude_batch":
+                    batch["mode"] = "claude_batch_partial"
+            if problems:
+                batch["message"] = problems[0]
             if batch["mode"] == "claude_fallback":
                 # Preserve rule-based evidence if every Claude batch failed.
                 batch["sources"] = sources
@@ -269,9 +335,17 @@ def ask(query: Question, request: Request):
                 claims, actions = grounded_followup(query.question, sources, query.history, summarize_with_claude)
             else:
                 claims, actions = summarize_with_claude(query.question, sources, query.analysis_type == "overview")
-        except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as error:
             claims, actions = [], []
-        return {**result, "claims": claims, "ai_actions": describe_actions(actions, sources, "claude") if claims else [],
+            problems.append(provider_problem(error))
+        if claims:
+            # Keep what Claude cited, then fill up with the best local matches.
+            cited = {ref for item in claims + actions for ref in item["citations"]}
+            sources = sorted(sources, key=lambda row: row["id"] not in cited)
+        shown = sources[:max(result["evidence_limit"], len(cited) if claims else 0)]
+        brief = {**brief, "actions": [item for item in brief["actions"]
+                                      if set(item["citations"]) <= {row["id"] for row in shown}]}
+        return {**result, "sources": shown, "brief": brief, "message": problems[0] if problems else None, "claims": claims, "ai_actions": describe_actions(actions, sources, "claude") if claims else [],
                 "mode": "claude" if claims else "claude_fallback"}
     # Evidence mode is the default. Opt-in only and intended for local use.
     model_enabled = (

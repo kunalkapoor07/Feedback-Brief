@@ -96,7 +96,9 @@ class FeedbackTests(unittest.TestCase):
         self.assertEqual(data["stats"]["users"], 1)
         self.assertEqual(data["sources"][0]["text"], "Renewal reminder, please")
         self.assertTrue(all(source["id"].startswith("CSV-") for source in data["sources"]))
-        self.assertEqual(self.ask("renewal reminder")["mode"], "no_match")
+        sample = self.ask("renewal reminder")
+        self.assertTrue(all(source["id"].startswith("FB-") for source in sample["sources"]))
+        self.assertIn("renewal", sample["answer"]["note"])
 
     def test_upload_accepts_bom_and_multiline_fields(self):
         content = '\ufeffuser_id,topic,feedback\r\nu1,renewal,"first line\r\nsecond line"\r\n'
@@ -106,12 +108,10 @@ class FeedbackTests(unittest.TestCase):
 
     def test_invalid_uploads_return_clear_errors(self):
         cases = [
-            ("name,comment\na,b", "user_id"),
-            ("user_id,topic,feedback\nu1,renewal", "wrong number"),
+            ("name,age\na,3", "feedback text"),
+            ("user_id,topic,feedback\nu1,renewal", "at least one row"),
             ('user_id,topic,feedback\nu1,renewal,"unterminated', "quoting"),
-            ("user_id,topic,feedback,feedback_id\nu1,renewal,One,A1\nu2,renewal,Two,A1", "unique"),
-            ("user_id,topic,feedback\n" + "u1,renewal,renew\n" * 301, "300"),
-            ("user_id,topic,feedback\nu1,renewal," + "é" * 60001, "120 KB"),
+            ("user_id,topic,feedback\nu1,renewal," + "é" * 1_000_001, "2 MB"),
         ]
         for content, detail in cases:
             with self.subTest(detail=detail):
@@ -141,6 +141,30 @@ class FeedbackTests(unittest.TestCase):
         for item in result["brief"]["summary"] + result["brief"]["actions"]:
             self.assertTrue(set(item["citations"]) <= allowed)
         self.assertEqual(self.ask("volcanic eruptions")["brief"], {"summary": [], "actions": []})
+
+    def test_provider_problem_is_explained(self):
+        code = "test-code-used-only-in-unit-fixture"
+        request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+        with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "fake", "CLAUDE_DEMO_ACCESS_CODE": code}):
+            for status, body, expected in ((401, "secret detail", "rejected the API key"), (429, "", "Try again in a minute"),
+                                           (400, "Your credit balance is too low", "no credit")):
+                with self.subTest(status=status), patch("app.httpx.post", return_value=httpx.Response(status, text=body, request=request)):
+                    result = self.client.post("/api/ask", json={"question": "bank setup", "claude_access_code": code}).json()
+                    self.assertEqual(result["mode"], "claude_fallback")
+                    self.assertIn(expected, result["message"])
+                    self.assertNotIn("secret detail", str(result))
+                    self.assertTrue(result["sources"])
+
+    def test_claude_reply_in_a_code_fence_is_read(self):
+        code = "test-code-used-only-in-unit-fixture"
+        text = ('```json\n{"claims":[{"text":"Admin access can block setup.","citations":["FB-001"]},'
+                '{"text":"99 people left.","citations":["FB-001"]}]}\n```')
+        response = httpx.Response(200, json={"stop_reason": "end_turn", "content": [{"type": "text", "text": text}]},
+                                  request=httpx.Request("POST", "https://api.anthropic.com/v1/messages"))
+        with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "fake", "CLAUDE_DEMO_ACCESS_CODE": code}), patch("app.httpx.post", return_value=response):
+            result = self.client.post("/api/ask", json={"question": "bank setup", "claude_access_code": code}).json()
+        self.assertEqual(result["mode"], "claude")
+        self.assertEqual([claim["text"] for claim in result["claims"]], ["Admin access can block setup."])
 
     def test_claude_requires_valid_code_and_csv_consent(self):
         question = {"question": "What blocks bank setup?", "topic": "onboarding"}

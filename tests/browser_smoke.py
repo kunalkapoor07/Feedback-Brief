@@ -46,9 +46,16 @@ def main():
             assert page.locator("html").get_attribute("data-theme") == "dark"
             page.locator("#csv-file").set_input_files({"name":"custom.csv","mimeType":"text/csv",
                 "buffer":b"Customer,Category,Comment\na,billing,Payment failed\nb,reporting,CSV works great"})
+            page.wait_for_function("document.querySelector('#analytics-total').textContent.trim() === '2'")
+            page.wait_for_function("document.querySelector('#answer-headline').textContent.startsWith('2 records')")
+            page.locator("#question").fill("What do customers dislike?")
+            page.locator("#ask .primary").click()
+            page.wait_for_function("document.querySelector('#answer-headline').textContent.startsWith('1 of 2 records')")
+            page.locator("#change-columns").click()
             page.locator("#mapping-form").wait_for()
             page.locator("#mapping-form button[type=submit]").click()
-            page.wait_for_function("document.querySelector('#analytics-total').textContent.trim() === '2'")
+            page.wait_for_function("document.querySelector('#answer-headline').textContent.startsWith('2 records')")
+            page.wait_for_function("!document.querySelector('#save-snapshot').disabled")
             page.locator("#save-snapshot").click()
             page.locator("#full-mode").click()
             page.locator("#claude-consent").check()

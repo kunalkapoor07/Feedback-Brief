@@ -27,6 +27,8 @@ def xlsx_report(analysis):
     sheet.append(["Total feedback", analysis["total"]])
     for label, count in analysis["sentiment"].items():
         sheet.append([label.title(), count])
+    if analysis.get("rating"):
+        sheet.append(["Average rating", analysis["rating"]["average"]])
     sheet.append(["Coverage", "All records in selected scope; heuristic labels"])
     themes = book.create_sheet("Themes")
     themes.append(["Theme", "Records", "Users", "Positive", "Negative", "Neutral", "Mixed", "Priority score", "Priority", "Evidence IDs"])
@@ -35,9 +37,14 @@ def xlsx_report(analysis):
                        row["neutral"], row["mixed"], row["priority_score"], row["priority"],
                        safe_cell(", ".join(row["citations"]))])
     record = book.create_sheet("Records")
-    record.append(["Record ID", "Topic", "Team", "Sentiment", "Theme", "Priority score", "Original feedback"])
+    record.append(["Record ID", "Topic", "Team", "Sentiment", "Theme", "Priority score", "Original feedback", "Rating", "Date"])
     for row in analysis["records"]:
-        record.append([safe_cell(row.get(key, "")) for key in ("id", "topic", "team", "sentiment", "theme", "priority_score", "text")])
+        record.append([safe_cell(row.get(key, "")) for key in ("id", "topic", "team", "sentiment", "theme", "priority_score", "text", "rating", "date")])
+    if analysis.get("trend"):
+        trend = book.create_sheet("Trend")
+        trend.append(["Period", "Records", "Positive", "Negative", "Neutral", "Mixed", "Average rating"])
+        for row in analysis["trend"]["periods"]:
+            trend.append([row[key] for key in ("period", "count", "positive", "negative", "neutral", "mixed", "average_rating")])
     for tab in book:
         tab.freeze_panes = "A2"
         tab.auto_filter.ref = tab.dimensions
@@ -65,6 +72,8 @@ def pdf_report(analysis):
              Spacer(1, 12)]
     rows = [["Total feedback", str(analysis["total"])]] + [
         [label.title(), str(count)] for label, count in analysis["sentiment"].items()]
+    if analysis.get("rating"):
+        rows.append(["Average rating", str(analysis["rating"]["average"])])
     table = Table(rows, colWidths=[260, 160])
     table.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#EAF0FF")),
                                ("GRID", (0, 0), (-1, -1), .3, colors.HexColor("#CCD7E5")),

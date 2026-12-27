@@ -1,7 +1,7 @@
 import unittest
 
 from analytics import analyze_dataset, classify_sentiment
-from feedback import TICKETS, Ticket, inspect_csv, parse_csv, parse_mapping_instruction, stats
+from feedback import ROW_LIMIT, TICKETS, Ticket, inspect_csv, load_csv, parse_csv, parse_mapping_instruction, stats
 
 
 class AnalyticsTests(unittest.TestCase):
@@ -65,9 +65,9 @@ class AnalyticsTests(unittest.TestCase):
     def test_aliases_extra_columns_and_headers(self):
         csv = "Customer ID,Category,Comments,Rating,Department\nx,Billing,Payments failed,1,Operations"
         info = inspect_csv(csv)
-        self.assertEqual(info["suggested_mapping"], {"feedback": "Comments", "topic": "Category", "user_id": "Customer ID", "team": "Department"})
+        self.assertEqual(info["suggested_mapping"], {"feedback": "Comments", "topic": "Category", "user_id": "Customer ID", "team": "Department", "rating": "Rating"})
         self.assertEqual(info["missing_required"], [])
-        self.assertEqual(len(info["warnings"]), 1)
+        self.assertEqual(info["warnings"], [])
         ticket = parse_csv(csv)[0]
         self.assertEqual((ticket.user, ticket.topic, ticket.text, ticket.team),
                          ("x", "billing", "Payments failed", "Operations"))
@@ -98,20 +98,70 @@ class AnalyticsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_mapping_instruction("Use Response Text as feedback and Response Text as team", headers)
 
-    def test_invalid_and_ambiguous_mapping(self):
-        for content in ("Customer ID,customer_id,feedback\nx,y,Hello",
-                        "user_id,topic,feedback,\nx,y,z,q",
-                        '"unterminated'):
-            with self.subTest(content=content), self.assertRaises(ValueError):
-                inspect_csv(content)
-        content = "User,Customer,Category,Comment\nx,y,c,hi"
-        self.assertIn("user_id", inspect_csv(content)["missing_required"])
+    def test_invalid_mapping(self):
         with self.assertRaises(ValueError):
-            parse_csv(content)
+            inspect_csv('"unterminated')
+        content = "User,Customer,Category,Comment\nx,y,c,hi"
+        self.assertNotIn("user_id", inspect_csv(content)["suggested_mapping"])
         for invalid in ({"feedback": "NoSuchColumn"}, {"feedback": "Comment", "topic": "Comment"},
                         {"unrecognized": "User"}, {"team": "Comment"}):
             with self.subTest(mapping=invalid), self.assertRaises(ValueError):
                 parse_csv(content, invalid)
+
+    def test_everyday_files_load_without_manual_mapping(self):
+        cases = {
+            "pandas index column": (",reviewText,overall\n0,Too slow to use,1\n1,Lovely design,5", 2),
+            "semicolons": ("Name;Comment\nA;Late, cold food\nB;Great staff", 2),
+            "tabs": ("name\treview\nA\tLate food\nB\tGreat staff", 2),
+            "repeated headers": ("Comment,Comment\nx,The parcel arrived late and damaged\ny,The staff were very kind", 2),
+            "form question": ("Timestamp,What can we improve?\n2026-01-02,Please answer emails faster\n2026-01-03,Shorter waiting times", 2),
+            "blank feedback": ("review\nGood\n\"\"\nBad", 2),
+        }
+        for name, (content, rows) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(len(parse_csv(content)), rows)
+        self.assertEqual(parse_csv(cases["form question"][0])[0].text, "Please answer emails faster")
+        self.assertEqual(parse_csv(cases["repeated headers"][0])[1].text, "The staff were very kind")
+
+    def test_skipped_rows_and_limits_are_reported(self):
+        content = "id,review\n1,Good\n1,Bad\n2,\n3,late, and cold\n"
+        tickets, notes = load_csv(content)
+        self.assertEqual([ticket.id for ticket in tickets], ["CSV-001", "CSV-002"])
+        text = " ".join(notes)
+        for expected in ("without feedback text", "more values than the header", "numbered instead"):
+            self.assertIn(expected, text)
+        tickets, notes = load_csv("review\n" + "Slow app\n" * (ROW_LIMIT + 5))
+        self.assertEqual(len(tickets), ROW_LIMIT)
+        self.assertIn("Only the first", " ".join(notes))
+
+    def test_ratings_settle_vague_text(self):
+        self.assertEqual(classify_sentiment("It is what it is.", 0.0), "negative")
+        self.assertEqual(classify_sentiment("It is what it is.", 1.0), "positive")
+        self.assertEqual(classify_sentiment("The app crashes.", 1.0), "mixed")
+        result = analyze_dataset(parse_csv("review,rating\nIt is what it is,1\nFine by me,5 stars\nHm,4/5"))
+        self.assertEqual(result["rating"]["average"], 3.33)
+        self.assertEqual(result["sentiment"], {"positive": 2, "negative": 1, "neutral": 0, "mixed": 0})
+
+    def test_dates_and_trend(self):
+        rows = "\n".join(f"{day}/{month}/2026,{text}" for month, text in ((1, "Great"), (2, "Great"), (6, "Terrible"), (7, "Terrible")) for day in (5, 25))
+        tickets = parse_csv("date,review\n" + rows)
+        self.assertEqual((tickets[0].date, tickets[1].date), ("2026-01-05", "2026-01-25"))
+        trend = analyze_dataset(tickets)["trend"]
+        self.assertEqual(trend["unit"], "month")
+        self.assertEqual([period["negative"] for period in trend["periods"]], [0, 0, 2, 2])
+        self.assertEqual(parse_csv("date,review\n1/25/2026,Good\n2/3/2026,Bad")[1].date, "2026-02-03")
+
+    def test_plain_everyday_sentiment(self):
+        cases = {
+            "The app keeps logging me out": "negative", "Waited two weeks and nobody replied": "negative",
+            "The food was cold when it came": "negative", "Login nahi hota": "negative",
+            "Would not recommend": "negative", "dont buy it": "negative", "I will not be back": "negative",
+            "Delivery was super quick": "positive", "App bahut acha hai": "positive",
+            "I could not be happier": "positive", "Kal order kiya tha": "neutral",
+        }
+        for feedback, sentiment in cases.items():
+            with self.subTest(feedback=feedback):
+                self.assertEqual(classify_sentiment(feedback), sentiment)
 
 
 if __name__ == "__main__":

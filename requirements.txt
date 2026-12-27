@@ -2,9 +2,7 @@ fastapi>=0.120,<1
 uvicorn>=0.38,<1
 langchain-core>=1.2,<2
 langchain-openai>=1.1,<2
-numpy>=1.26,<3
 httpx>=0.28,<1
-
-
+vaderSentiment>=3.3,<4
 openpyxl>=3.1,<4
 reportlab>=4.0,<5
