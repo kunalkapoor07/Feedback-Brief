@@ -18,7 +18,7 @@ def fake_summary(question, sources, overview, batch_labels=False):
     if not sources:
         return ([], [], []) if batch_labels else ([], [])
     claims = [{"text": "The feedback identifies a product concern.", "citations": [sources[0]["id"]]}]
-    actions = [{"title": "Review workflow", "action": "Reproduce the issue", "measure": "Success rate", "citations": [sources[0]["id"]]}]
+    actions = [{"title": "Review workflow", "action": "Reproduce the issue", "measure": "Success rate", "owner": "Product", "citations": [sources[0]["id"]]}]
     labels = [{"id": row["id"], "sentiment": "neutral"} for row in sources]
     return (claims, actions, labels) if batch_labels else (claims, actions)
 
@@ -58,10 +58,15 @@ def main():
             page.locator("#run-claude").click()
             page.locator("#ai-sentiment-panel").wait_for()
             assert "2" in page.locator("#ai-sentiment-coverage").inner_text()
-            for selector, suffix in (("#export-xlsx", ".xlsx"), ("#export-pdf", ".pdf"), ("#download-report", ".md"), ("#download-csv", ".csv")):
+            assert "Suggested owner: Product" in page.locator("#insights").inner_text()
+            for selector, suffix in (("#export-xlsx", ".xlsx"), ("#export-pdf", ".pdf"), ("#download-report", ".md"), ("#download-csv", ".csv"), ("#download-actions", ".csv")):
                 with page.expect_download() as download:
                     page.locator(selector).click()
                 assert download.value.suggested_filename.endswith(suffix)
+                if selector == "#download-actions":
+                    text = download.value.path().read_text(encoding="utf-8-sig")
+                    assert '"suggested_owner","cited_users","source_ids","method"' in text
+                    assert '"Product","1",' in text
             page.locator("#followup-input").fill("What next?")
             page.locator("#followup-mode").select_option("claude")
             page.locator("#followup-submit").click()

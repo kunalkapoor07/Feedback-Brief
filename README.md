@@ -1,5 +1,7 @@
 # Feedback Brief
 
+The **Action plan CSV** exports suggested owners, follow-up steps, measures, cited user counts and source IDs from the current report. Repeat feedback from the same cited user counts once. Use the export as a review queue. The displayed owner is a suggestion, and cited counts describe the linked records only.
+
 A Voice of Customer (VoC) intelligence workspace for turning anonymized customer feedback into evidence-linked product decisions. The synthetic sample includes 20 records across onboarding, reporting, billing, and collaboration. No API key is needed for local analytics and evidence search.
 
 ## Features

@@ -11,6 +11,7 @@ const submit = form.querySelector(".primary");
 const exampleButtons = [...document.querySelectorAll(".examples button")];
 const reportButton = byId("download-report");
 const csvButton = byId("download-csv");
+const actionButton = byId("download-actions");
 const printButton = byId("print-report");
 const themeToggle = byId("theme-toggle");
 const claudeCode = byId("claude-code");
@@ -156,6 +157,7 @@ function updateDataset(info) {
 }
 
 function clearReport(message, preserveConversation = false) {
+  actionButton.disabled = true;
   analysis = null;
   if (!preserveConversation) {
     conversation = [];
@@ -254,13 +256,19 @@ function showReport(data, asked, topicLabel) {
     paragraph.append(citationLinks(claim.citations));
     byId("claims").append(paragraph);
   }
-  const actions = data.ai_actions?.length ? data.ai_actions : data.brief.actions;
-  byId("insight-title").textContent = data.ai_actions?.length ? "Claude recommendations" : "Suggested next checks";
+  const actions = reportActions(data);
+  byId("action-method").textContent = data.ai_actions?.length
+    ? "Suggested by Claude. Review the evidence before assigning tasks."
+    : "Suggested using topic rules and matching feedback.";
   byId("insight-panel").hidden = !actions.length;
+  actionButton.disabled = !actions.length;
   for (const insight of actions) {
     const card = node("article", undefined, "insight-card");
-    card.append(node("h4", insight.title), node("p", insight.action),
-      node("p", insight.measure, "small"), citationLinks(insight.citations));
+    const meta = node("p", undefined, "action-meta");
+    const unit = insight.distinct_users === 1 ? "cited user" : "cited users";
+    meta.append(node("span", "Suggested owner: " + insight.owner), node("span", insight.distinct_users + " " + unit));
+    card.append(node("h4", insight.title), meta, node("p", insight.action),
+      node("p", "Measure: " + insight.measure, "small"), citationLinks(insight.citations));
     byId("insights").append(card);
   }
   byId("sources-title").hidden = !data.sources.length;
@@ -445,6 +453,10 @@ function csvCell(value) {
   return '"' + text.replaceAll('"', '""') + '"';
 }
 
+function reportActions(data) {
+  return data.ai_actions?.length ? data.ai_actions : data.brief.actions;
+}
+
 reportButton.addEventListener("click", () => {
   if (!analysis) return;
   const {data, asked, topicLabel, datasetName: name} = analysis;
@@ -473,12 +485,13 @@ reportButton.addEventListener("click", () => {
     lines.push("", "## Key-free evidence summary", "", ...data.brief.summary.map(item =>
       "- “" + escapeMarkdown(item.text) + "” (" + item.citations.map(escapeMarkdown).join(", ") + ")"));
   }
-  const actions = data.ai_actions?.length ? data.ai_actions : data.brief.actions;
+  const actions = reportActions(data);
   if (actions.length) {
     lines.push("", data.ai_actions?.length ? "## Claude recommendations" : "## Suggested next checks", "");
     for (const item of actions) {
       lines.push("- **" + escapeMarkdown(item.title) + "** — " + escapeMarkdown(item.action)
-        + " " + escapeMarkdown(item.measure) + " (" + item.citations.map(escapeMarkdown).join(", ") + ")");
+        + " Measure: " + escapeMarkdown(item.measure) + " Suggested owner: " + escapeMarkdown(item.owner)
+        + ". Cited users: " + item.distinct_users + ". Sources: " + item.citations.map(escapeMarkdown).join(", ") + ".");
     }
   }
   lines.push("", "## Source evidence", "", ...data.sources.map(source =>
@@ -494,8 +507,25 @@ csvButton.addEventListener("click", () => {
     ["feedback_id", "topic", "team", "feedback"],
     ...analysis.data.sources.map(source => [source.id, source.topic, source.team, source.text]),
   ];
+  downloadCsv(rows, "feedback-brief-evidence.csv");
+});
+
+function downloadCsv(rows, filename) {
   download("\uFEFF" + rows.map(row => row.map(csvCell).join(",")).join("\r\n") + "\r\n",
-    "feedback-brief-evidence.csv", "text/csv;charset=utf-8");
+    filename, "text/csv;charset=utf-8");
+}
+
+actionButton.addEventListener("click", () => {
+  if (!analysis) return;
+  const {data, asked, topicLabel, datasetName: name} = analysis;
+  const actions = reportActions(data);
+  if (!actions.length) return;
+  const rows = [
+    ["dataset", "question", "scope", "title", "action", "measure", "suggested_owner", "cited_users", "source_ids", "method"],
+    ...actions.map(item => [name, asked, topicLabel, item.title, item.action, item.measure, item.owner,
+      item.distinct_users, item.citations.join(" "), item.method]),
+  ];
+  downloadCsv(rows, "feedback-brief-action-plan.csv");
 });
 
 printButton.addEventListener("click", () => {
