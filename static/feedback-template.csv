@@ -1,0 +1,5 @@
+feedback_id,user_id,topic,team,feedback
+CSV-001,user-001,checkout,support,"The checkout confirmation button disappears on mobile."
+CSV-002,user-002,checkout,support,"The confirmation button is easy to find on desktop."
+CSV-003,user-001,checkout,support,"On mobile I have to rotate the screen to confirm checkout."
+CSV-004,user-003,account,success,"Please send a reminder before the trial ends."
