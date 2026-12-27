@@ -9,24 +9,25 @@ class Theme:
     pattern: str
     action: str
     measure: str
+    owner: str
 
 
 THEMES = (
     Theme("Setup permissions", r"permission|bank (?:account|connection)|checklist",
           "Test whether explaining the required access before setup helps users complete the connection.",
-          "Track setup completion and permission-related support requests."),
+          "Track setup completion and permission-related support requests.", "Product"),
     Theme("Imports and exports", r"\bcsv\b|export|reference column|time zones?|\butc\b",
           "Reproduce the export or import with a known fixture and compare the columns, dates and totals.",
-          "Count missing fields and differences between expected and exported totals."),
+          "Count missing fields and differences between expected and exported totals.", "Engineering"),
     Theme("Payment and invoices", r"payment|receipt|charged?|billing|card|invoice",
           "Trace the reported payment or invoice flow across its status changes using a test account.",
-          "Track incorrect final statuses and duplicate or missing confirmations."),
+          "Track incorrect final statuses and duplicate or missing confirmations.", "Engineering"),
     Theme("Access and collaboration", r"invites?|invitations?|approv|viewer|roles?|reviewer",
           "Walk through the reported task with each role and identify where ownership or access becomes unclear.",
-          "Track task completion and requests for access help."),
+          "Track task completion and requests for access help.", "Product"),
     Theme("Mobile usability", r"mobile|phone|small screen|rotate|responsive",
           "Reproduce the reported task on a narrow viewport with the same inputs.",
-          "Record completion rate and controls that are hidden or hard to reach."),
+          "Record completion rate and controls that are hidden or hard to reach.", "Design"),
 )
 
 
@@ -55,7 +56,8 @@ def build_brief(sources: list[dict]) -> dict:
     if ranked and len(ranked[0][1]) > 1:
         ranked = [item for item in ranked if len(item[1]) > 1]
     actions = [
-        {"title": theme.label, "action": theme.action, "measure": theme.measure, "citations": citations}
+        {"title": theme.label, "action": theme.action, "measure": theme.measure,
+         "owner": theme.owner, "citations": citations}
         for theme, citations in ranked[:2]
     ]
     if not actions:
@@ -63,9 +65,23 @@ def build_brief(sources: list[dict]) -> dict:
             "title": "Verify the reported behavior",
             "action": "Reproduce the task described in the linked feedback and log what happens before changing it.",
             "measure": "Record whether the behavior is reproducible and how many distinct reports mention it in a wider review.",
+            "owner": "Support",
             "citations": [sources[0]["id"]],
         })
-    return {"summary": summary, "actions": actions}
+    return {"summary": summary, "actions": describe_actions(actions, sources, "rules")}
+
+
+ACTION_OWNERS = ("Product", "Engineering", "Design", "Support", "Operations", "Analytics")
+
+
+def describe_actions(actions: list[dict], sources: list[dict], method: str) -> list[dict]:
+    """Count distinct users in the linked evidence only."""
+    users = {row["id"]: row.get("user") for row in sources}
+    return [
+        {**item, "method": method,
+         "distinct_users": len({users[ref] for ref in item["citations"] if users.get(ref)})}
+        for item in actions
+    ]
 
 
 def validate_claims(payload, allowed_ids: set[str]) -> list[dict]:
@@ -107,5 +123,7 @@ def validate_actions(payload, allowed_ids: set[str]) -> list[dict]:
                 return []
             result[key] = value.strip()
         result["citations"] = list(dict.fromkeys(refs))
+        owner = item.get("owner")
+        result["owner"] = owner if owner in ACTION_OWNERS else "Unassigned"
         output.append(result)
     return output

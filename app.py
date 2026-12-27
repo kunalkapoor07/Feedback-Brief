@@ -15,7 +15,7 @@ from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field, field_validator
 
 from feedback import CSV_LIMIT, TICKETS, TOPICS, parse_csv, retrieve, stats, overview_sources, inspect_csv, parse_mapping_instruction
-from insights import build_brief, validate_claims, validate_actions
+from insights import ACTION_OWNERS, build_brief, describe_actions, validate_claims, validate_actions
 from analytics import analyze_dataset
 from reporting import xlsx_report, pdf_report
 from ai_workflows import (batch_request_count, contextual_question, grounded_followup,
@@ -113,7 +113,8 @@ def summarize_with_claude(question: str, sources: list[dict], overview: bool = F
                 "invent metrics, or imply the excerpts represent all customers. "
                 "Return only JSON: {\"claims\":[{\"text\":\"concise insight\",\"citations\":[\"exact ID\"]}], "
                 "\"actions\":[{\"title\":\"short title\",\"action\":\"specific proposed next step\","
-                "\"measure\":\"metric or validation method\",\"citations\":[\"exact ID\"]}]}. "
+                "\"measure\":\"metric or validation method\",\"owner\":\"suggested team\",\"citations\":[\"exact ID\"]}]}. "
+                "Suggested owner must be one of: " + ", ".join(ACTION_OWNERS) + ". "
                 "Use one to three claims, no numerical counts or digits in claims, and up to three proposed actions. "
                 "Cite one to four exact supplied IDs for each item. Return empty arrays if evidence is insufficient. "
                 + ("Summarize recurring themes across all supplied excerpts, not just lexical matches; avoid broader prevalence claims." if overview else "")
@@ -261,6 +262,7 @@ def ask(query: Question, request: Request):
             if batch["mode"] == "claude_fallback":
                 # Preserve rule-based evidence if every Claude batch failed.
                 batch["sources"] = sources
+            batch["ai_actions"] = describe_actions(batch["ai_actions"], full_sources, "claude")
             return {**result, **batch, "evidence_limit": len(batch["sources"]), "brief": build_brief(batch["sources"])}
         try:
             if query.history and query.analysis_type == "question":
@@ -269,7 +271,7 @@ def ask(query: Question, request: Request):
                 claims, actions = summarize_with_claude(query.question, sources, query.analysis_type == "overview")
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
             claims, actions = [], []
-        return {**result, "claims": claims, "ai_actions": actions if claims else [],
+        return {**result, "claims": claims, "ai_actions": describe_actions(actions, sources, "claude") if claims else [],
                 "mode": "claude" if claims else "claude_fallback"}
     # Evidence mode is the default. Opt-in only and intended for local use.
     model_enabled = (
@@ -296,4 +298,3 @@ def ask(query: Question, request: Request):
 
 
 app.mount("/", StaticFiles(directory=Path(__file__).with_name("static"), html=True), name="site")
-

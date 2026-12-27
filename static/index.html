@@ -5,7 +5,7 @@
 <meta name="description" content="Explore customer feedback, identify themes and sentiments, and turn evidence into actionable recommendations.">
 <title>Feedback Brief — Customer feedback intelligence</title>
 <script src="/theme.js"></script>
-<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/theme.css?v=insights"><link rel="stylesheet" href="/workspace.css?v=3"><script defer src="/app.js?v=3"></script>
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/theme.css?v=insights"><link rel="stylesheet" href="/workspace.css?v=action-plan"><script defer src="/app.js?v=action-plan"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -66,7 +66,10 @@
 <section id="coverage-panel" class="subpanel" hidden aria-labelledby="coverage-title"><h3 id="coverage-title">AI batch coverage</h3><p id="coverage-text" class="small"></p><progress id="coverage-progress" value="0" max="100"></progress></section>
 <section id="ai-sentiment-panel" class="subpanel" hidden aria-labelledby="ai-sentiment-title"><h3 id="ai-sentiment-title">Claude sentiment classification</h3><p id="ai-sentiment-coverage" class="small"></p><div id="ai-sentiment-bar" class="sentiment-bar" role="img"></div><ul id="ai-sentiment-counts" class="chart-legend"></ul><p class="small">AI-generated labels may differ from local heuristic sentiment. Review coverage and original feedback.</p></section>
 <section id="summary-panel" class="brief-panel" aria-labelledby="summary-title" hidden><h3 id="summary-title">Evidence summary</h3><div id="claims"></div></section>
-<section id="insight-panel" class="brief-panel" aria-labelledby="insight-title" hidden><h3 id="insight-title">What to check next</h3><div id="insights"></div></section>
+<section id="insight-panel" class="brief-panel" aria-labelledby="insight-title" hidden>
+  <div class="action-heading"><div><h3 id="insight-title">Action plan</h3><p id="action-method" class="small"></p></div><button id="download-actions" class="button secondary" type="button" disabled>Action plan CSV</button></div>
+  <div id="insights"></div>
+</section>
 <h3 id="sources-title" class="sources-title" hidden>Original feedback</h3><ol id="sources"></ol>
 <section id="assistant-panel" class="brief-panel" aria-labelledby="assistant-title" hidden><div class="section-head"><div><h3 id="assistant-title">Follow-up questions</h3><p class="small">Continue with the same dataset and topic. Prior user questions supply context; answers are grounded again in original feedback.</p></div><button id="clear-chat" type="button" class="button secondary">Clear chat</button></div><div id="conversation" role="log" aria-live="polite"></div><form id="followup-form"><label for="followup-input">Ask about this feedback</label><textarea id="followup-input" rows="2" minlength="3" maxlength="300" placeholder="What should we address first?" required></textarea><div class="form-actions"><label for="followup-mode">Answer mode<select id="followup-mode"><option value="evidence">Evidence</option><option value="claude">Claude AI</option></select></label><button class="button primary" id="followup-submit" type="submit">Ask follow-up →</button></div><p id="followup-status" class="small" role="status"></p></form></section>
 </section>
