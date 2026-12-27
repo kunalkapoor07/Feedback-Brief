@@ -11,6 +11,8 @@ const submit = form.querySelector(".primary");
 const exampleButtons = [...document.querySelectorAll(".examples button")];
 const reportButton = byId("download-report");
 const csvButton = byId("download-csv");
+const printButton = byId("print-report");
+const themeToggle = byId("theme-toggle");
 const examples = {
   onboarding: "What blocks onboarding setup?",
   reporting: "What problems appear in CSV exports?",
@@ -43,7 +45,29 @@ async function request(url, data) {
 
 function setBusy(value) {
   busy = value;
-  for (const control of [upload, submit, scope, question, reset, ...exampleButtons]) control.disabled = value;
+  for (const control of [upload, submit, scope, question, reset, ...exampleButtons,
+    ...document.querySelectorAll(".topic-choice")]) control.disabled = value;
+  byId("results").setAttribute("aria-busy", String(value));
+}
+
+function syncTheme() {
+  const dark = document.documentElement.dataset.theme !== "light";
+  themeToggle.textContent = dark ? "Dark" : "Light";
+  themeToggle.setAttribute("aria-pressed", String(dark));
+}
+
+themeToggle.addEventListener("click", () => {
+  const theme = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+  document.documentElement.dataset.theme = theme;
+  try { localStorage.setItem("feedback-brief-theme", theme); } catch { /* Current theme still applies. */ }
+  syncTheme();
+});
+syncTheme();
+
+function syncTopicButtons() {
+  for (const button of document.querySelectorAll(".topic-choice")) {
+    button.setAttribute("aria-pressed", String(button.dataset.topic === scope.value));
+  }
 }
 
 function updateDataset(info) {
@@ -52,13 +76,28 @@ function updateDataset(info) {
   scope.replaceChildren(new Option("All topics", "all"), ...info.topics.map(topic => new Option(topic.name, topic.name)));
   byId("topics").replaceChildren(...info.topics.map(topic => {
     const item = node("li", undefined, "topic-row");
+    const choice = node("button", undefined, "topic-choice");
+    choice.type = "button";
+    choice.dataset.topic = topic.name;
+    choice.disabled = busy;
+    choice.addEventListener("click", () => {
+      scope.value = scope.value === topic.name ? "all" : topic.name;
+      syncTopicButtons();
+      if (question.value.trim().length >= 3) investigate();
+      else {
+        clearReport("Ask a question to search the selected topic.");
+        question.focus();
+      }
+    });
     const bar = node("progress", undefined, "topic-bar");
     bar.max = info.tickets;
     bar.value = topic.tickets;
     bar.setAttribute("aria-label", topic.name + " share of records");
-    item.append(node("span", topic.name), node("span", String(topic.tickets)), bar);
+    choice.append(node("span", topic.name), node("span", String(topic.tickets)), bar);
+    item.append(choice);
     return item;
   }));
+  syncTopicButtons();
   document.querySelector(".examples").hidden = csvText !== null;
 }
 
@@ -66,16 +105,21 @@ function clearReport(message) {
   analysis = null;
   for (const id of ["ticket-count", "user-count", "result-count"]) byId(id).textContent = "–";
   byId("report-scope").textContent = "Results for the completed investigation";
+  byId("report-question").hidden = true;
+  byId("copy-status").textContent = "";
   byId("claims").replaceChildren();
   byId("sources").replaceChildren();
   byId("status").textContent = message;
   reportButton.disabled = true;
   csvButton.disabled = true;
+  printButton.disabled = true;
 }
 
 function showReport(data, asked, topicLabel) {
   analysis = {data, asked, topicLabel, datasetName};
   byId("report-scope").textContent = datasetName + " · " + topicLabel;
+  byId("report-question").textContent = asked;
+  byId("report-question").hidden = false;
   byId("ticket-count").textContent = data.stats.tickets;
   byId("user-count").textContent = data.stats.users;
   byId("result-count").textContent = data.sources.length;
@@ -98,11 +142,30 @@ function showReport(data, asked, topicLabel) {
   for (const source of data.sources) {
     const record = node("li", undefined, "record");
     record.id = "source-" + source.id;
-    record.append(node("p", source.id + " · " + source.topic, "record-title"), node("p", source.text));
+    const heading = node("div", undefined, "record-heading");
+    heading.append(node("p", source.id + " · " + source.topic, "record-title"));
+    if (navigator.clipboard?.writeText) {
+      const copy = node("button", "Copy quote", "button secondary copy-source");
+      copy.type = "button";
+      copy.setAttribute("aria-label", "Copy quote from " + source.id);
+      copy.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(source.text + " [" + source.id + "]");
+          copy.textContent = "Copied";
+          byId("copy-status").textContent = "Copied quote from " + source.id;
+        } catch {
+          copy.textContent = "Copy failed";
+          byId("copy-status").textContent = "Clipboard unavailable. Select the quote to copy it.";
+        }
+      });
+      heading.append(copy);
+    }
+    record.append(heading, node("p", source.text));
     byId("sources").append(record);
   }
   reportButton.disabled = false;
   csvButton.disabled = data.sources.length === 0;
+  printButton.disabled = false;
 }
 
 async function investigate() {
@@ -212,13 +275,21 @@ csvButton.addEventListener("click", () => {
     "feedback-brief-evidence.csv", "text/csv;charset=utf-8");
 });
 
+printButton.addEventListener("click", () => {
+  if (analysis) window.print();
+});
+
 form.addEventListener("submit", event => { event.preventDefault(); investigate(); });
-scope.addEventListener("change", () => clearReport("Run the question again to search the selected topic."));
+scope.addEventListener("change", () => {
+  syncTopicButtons();
+  clearReport("Run the question again to search the selected topic.");
+});
 for (const button of exampleButtons) {
   button.addEventListener("click", () => {
     const topic = button.dataset.topic;
     question.value = examples[topic];
     scope.value = topic;
+    syncTopicButtons();
     investigate();
   });
 }
