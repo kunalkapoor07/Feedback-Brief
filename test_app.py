@@ -11,6 +11,7 @@ from app import app, validated_claims
 
 
 class FeedbackTests(unittest.TestCase):
+    upload = 'user_id,topic,feedback\nu1,renewal,"Renewal reminder, please"\nu1,renewal,"Renewal link is missing"\nu2,export,Export download'
     def setUp(self):
         self.client = TestClient(app)
         self.env = patch.dict(os.environ, {"ENABLE_MODEL": "0", "VERCEL": ""})
@@ -81,6 +82,50 @@ class FeedbackTests(unittest.TestCase):
             result = self.ask("setup bank account permission", "onboarding")
         model.assert_not_called()
         self.assertEqual(result["mode"], "evidence")
+
+    def test_upload_counts_and_retrieval_are_isolated(self):
+        preview = self.client.post("/api/dataset", json={"csv_text": self.upload}).json()
+        self.assertEqual((preview["tickets"], preview["users"]), (3, 2))
+        response = self.client.post("/api/ask", json={
+            "question": "renewal reminder", "topic": "renewal", "csv_text": self.upload,
+        })
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["stats"]["users"], 1)
+        self.assertEqual(data["sources"][0]["text"], "Renewal reminder, please")
+        self.assertTrue(all(source["id"].startswith("CSV-") for source in data["sources"]))
+        self.assertEqual(self.ask("renewal reminder")["mode"], "no_match")
+
+    def test_upload_accepts_bom_and_multiline_fields(self):
+        content = '\ufeffuser_id,topic,feedback\r\nu1,renewal,"first line\r\nsecond line"\r\n'
+        result = self.client.post("/api/dataset", json={"csv_text": content})
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json()["tickets"], 1)
+
+    def test_invalid_uploads_return_clear_errors(self):
+        cases = [
+            ("name,comment\na,b", "user_id"),
+            ("user_id,topic,feedback\nu1,renewal", "wrong number"),
+            ('user_id,topic,feedback\nu1,renewal,"unterminated', "quoting"),
+            ("user_id,topic,feedback,feedback_id\nu1,renewal,One,A1\nu2,renewal,Two,A1", "unique"),
+            ("user_id,topic,feedback\n" + "u1,renewal,renew\n" * 301, "300"),
+            ("user_id,topic,feedback\nu1,renewal," + "é" * 60001, "120 KB"),
+        ]
+        for content, detail in cases:
+            with self.subTest(detail=detail):
+                response = self.client.post("/api/dataset", json={"csv_text": content})
+                self.assertEqual(response.status_code, 422)
+                self.assertIn(detail, response.json()["detail"])
+
+    def test_uploaded_text_never_reaches_the_optional_provider(self):
+        with patch.dict(os.environ, {
+            "ENABLE_MODEL": "1", "OPENAI_API_KEY": "fake", "OPENAI_MODEL": "fake",
+        }), patch("app.ChatOpenAI") as model:
+            result = self.client.post("/api/ask", json={
+                "question": "renewal reminder", "csv_text": self.upload,
+            })
+        model.assert_not_called()
+        self.assertEqual(result.json()["mode"], "evidence")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,8 @@
 from collections import Counter
+import csv
 from dataclasses import asdict, dataclass
 import hashlib
+import io
 import math
 import re
 
@@ -77,32 +79,84 @@ class LocalEmbeddings(Embeddings):
         return [self.embed_query(text) for text in texts]
 
 
-def stats(topic: str = "all") -> dict:
-    scope = [ticket for ticket in TICKETS if topic == "all" or ticket.topic == topic]
+def stats(topic: str = "all", tickets: tuple[Ticket, ...] = TICKETS) -> dict:
+    scope = [ticket for ticket in tickets if topic == "all" or ticket.topic == topic]
+    topics = tuple(dict.fromkeys(ticket.topic for ticket in scope))
     return {
         "tickets": len(scope),
         "users": len({ticket.user for ticket in scope}),
         "topics": [
             {"name": name, "tickets": sum(ticket.topic == name for ticket in scope),
              "users": len({ticket.user for ticket in scope if ticket.topic == name})}
-            for name in TOPICS if topic == "all" or name == topic
+            for name in topics
         ],
     }
 
 
-STORE = InMemoryVectorStore(LocalEmbeddings())
-STORE.add_documents([
-    Document(id=ticket.id, page_content=f"{ticket.topic} {ticket.team} {ticket.text}", metadata=asdict(ticket))
-    for ticket in TICKETS
-])
+CSV_LIMIT = 120_000
+ROW_LIMIT = 300
+REQUIRED_COLUMNS = {"user_id", "topic", "feedback"}
+OPTIONAL_COLUMNS = {"feedback_id", "team"}
 
 
-def retrieve(question: str, topic: str) -> list[dict]:
+def parse_csv(content: str) -> tuple[Ticket, ...]:
+    if len(content.encode("utf-8")) > CSV_LIMIT:
+        raise ValueError("Use a CSV file of 120 KB or less.")
+    reader = csv.reader(io.StringIO(content.removeprefix("\ufeff"), newline=""), strict=True)
+    rows = []
+    ids = set()
+    try:
+        headers = [column.strip().lower() for column in next(reader, [])]
+        if (len(headers) != len(set(headers)) or not REQUIRED_COLUMNS.issubset(headers)
+                or not set(headers).issubset(REQUIRED_COLUMNS | OPTIONAL_COLUMNS)):
+            raise ValueError("Use user_id, topic and feedback columns. feedback_id and team are optional.")
+        for values in reader:
+            if not values or (len(values) == 1 and not values[0].strip()):
+                continue
+            line = reader.line_num
+            if len(values) != len(headers):
+                raise ValueError(f"Row ending at line {line} has the wrong number of columns.")
+            if len(rows) == ROW_LIMIT:
+                raise ValueError("Use a CSV with at most 300 feedback records.")
+            data = {key: value.strip() for key, value in zip(headers, values)}
+            identifier = data.get("feedback_id") or f"CSV-{len(rows) + 1:03}"
+            if identifier in ids or not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", identifier):
+                raise ValueError(f"Line {line}: feedback_id must be unique and use up to 40 letters, numbers, dashes or underscores.")
+            topic = data["topic"].casefold()
+            if not topic or len(topic) > 60 or topic == "all" or any(ord(c) < 32 for c in topic):
+                raise ValueError(f"Line {line}: use a topic of 1–60 characters other than 'all'.")
+            if not 1 <= len(data["user_id"]) <= 80 or not 1 <= len(data["feedback"]) <= 1200:
+                raise ValueError(f"Line {line}: user_id requires 1–80 characters and feedback requires 1–1200.")
+            if "\x00" in "".join(values) or len(data.get("team", "")) > 80:
+                raise ValueError(f"Line {line}: invalid text or team exceeds 80 characters.")
+            ids.add(identifier)
+            rows.append(Ticket(identifier, data["user_id"], topic, data.get("team", ""), data["feedback"]))
+    except csv.Error as error:
+        raise ValueError(f"Invalid CSV quoting near line {reader.line_num}.") from error
+    if not rows:
+        raise ValueError("The CSV must contain at least one feedback record.")
+    return tuple(rows)
+
+
+def build_store(tickets: tuple[Ticket, ...]) -> InMemoryVectorStore:
+    store = InMemoryVectorStore(LocalEmbeddings())
+    store.add_documents([
+        Document(id=ticket.id, page_content=f"{ticket.topic} {ticket.team} {ticket.text}", metadata=asdict(ticket))
+        for ticket in tickets
+    ])
+    return store
+
+
+STORE = build_store(TICKETS)
+
+
+def retrieve(question: str, topic: str, tickets: tuple[Ticket, ...] = TICKETS) -> list[dict]:
     query = set(tokens(question))
     if not query:
         return []
-    matches = STORE.similarity_search_with_score(
-        question, k=len(TICKETS),
+    store = STORE if tickets is TICKETS else build_store(tickets)
+    matches = store.similarity_search_with_score(
+        question, k=len(tickets),
         filter=lambda doc: topic == "all" or doc.metadata["topic"] == topic,
     )
     return [

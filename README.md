@@ -19,7 +19,13 @@ Open [the dashboard](http://127.0.0.1:8000). Try “What problems appear in CSV 
 - Evidence mode runs credential-free. It returns up to four matches and their record IDs. The count panel independently aggregates the complete selected topic.
 - To try generated summaries locally, set ENABLE_MODEL=1, OPENAI_MODEL to a model available to your account, and OPENAI_API_KEY in the server environment. Restart the app. Each matching query sends the question and retrieved synthetic records to the provider. Use this mode only with fictional inputs.
 - Generated claims must contain retrieved record IDs. The app checks those IDs and falls back to raw evidence on provider errors or invalid output. Citation checking identifies which records were retrieved. Reviewers still need to verify whether the records support each claim.
-- Questions and feedback are held in memory. The demo has a fixed dataset and does not accept file uploads.
+- Questions and feedback are processed in memory. The browser keeps the active CSV for the current tab and resends it when you search it. The app does not save uploads or send them to the optional model.
+
+## CSV and reports
+
+Download the template from the workspace. Use UTF-8 CSV with `user_id`, `topic`, and `feedback`. The `feedback_id` and `team` columns are optional. A missing ID is generated from row order. Explicit IDs must be unique and contain only letters, numbers, dashes, or underscores. Use at most 300 records and 120 KB. Topic matching is case-insensitive. Use fictional or anonymized feedback.
+
+The Markdown report contains the question, dataset, scope, exact record and distinct-user counts, and original source excerpts. Evidence CSV includes the displayed sources and neutralizes spreadsheet formulas. Download buttons apply to the last completed analysis. Changing the dataset or filter clears the previous report. The candidate sources shown are a ranked subset and do not establish how common an issue is.
 
 ## Checks
 

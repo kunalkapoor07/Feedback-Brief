@@ -1,109 +1,248 @@
 "use strict";
-const form = document.querySelector("#ask");
-const question = document.querySelector("#question");
-const scope = document.querySelector("#scope");
-const submit = form.querySelector(".submit");
-const status = document.querySelector("#status");
-const sources = document.querySelector("#sources");
-const claims = document.querySelector("#claims");
-const resultCount = document.querySelector("#result-count");
-let overviewRequest = 0;
+
+const byId = id => document.getElementById(id);
+const form = byId("ask");
+const question = byId("question");
+const scope = byId("scope");
+const upload = byId("csv-file");
+const uploadStatus = byId("upload-status");
+const reset = byId("reset");
+const submit = form.querySelector(".primary");
+const exampleButtons = [...document.querySelectorAll(".examples button")];
+const reportButton = byId("download-report");
+const csvButton = byId("download-csv");
+const examples = {
+  onboarding: "What blocks onboarding setup?",
+  reporting: "What problems appear in CSV exports?",
+  billing: "What happens after a payment retry?",
+};
+let sampleStats;
+let csvText = null;
+let datasetName = "Synthetic sample";
+let analysis = null;
+let busy = false;
 
 function node(tag, text, className) {
   const element = document.createElement(tag);
-  if (text) element.textContent = text;
+  if (text !== undefined) element.textContent = text;
   if (className) element.className = className;
   return element;
 }
 
-async function jsonRequest(url, options) {
+async function request(url, data) {
+  const options = data ? {
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(data),
+  } : {};
   const response = await fetch(url, options);
-  if (!response.ok) throw new Error("Request failed");
-  return response.json();
-}
-
-async function updateOverview() {
-  const request = ++overviewRequest;
-  const selected = scope.value;
-  try {
-    const data = await jsonRequest("/api/overview?topic=" + encodeURIComponent(selected));
-    if (request !== overviewRequest) return;
-    document.querySelector("#scope-label").textContent = scope.selectedOptions[0].text;
-    document.querySelector("#ticket-count").textContent = data.tickets;
-    document.querySelector("#user-count").textContent = data.users;
-    document.querySelector("#topics").replaceChildren(...data.topics.map(topic => {
-      const row = node("li", null, "topic-row");
-      row.append(node("span", topic.name[0].toUpperCase() + topic.name.slice(1)), node("span", topic.tickets + " records"));
-      return row;
-    }));
-  } catch {
-    if (request === overviewRequest) document.querySelector("#scope-label").textContent = "Counts unavailable. Try changing the topic.";
+  const payload = await response.json();
+  if (!response.ok) {
+    throw new Error(typeof payload.detail === "string" ? payload.detail : "The server could not process this request.");
   }
+  return payload;
 }
 
-function clearEvidence(message) {
-  claims.replaceChildren();
-  sources.replaceChildren();
-  resultCount.textContent = "";
-  status.textContent = message;
+function setBusy(value) {
+  busy = value;
+  for (const control of [upload, submit, scope, question, reset, ...exampleButtons]) control.disabled = value;
+}
+
+function updateDataset(info) {
+  byId("dataset-label").textContent = datasetName;
+  byId("reset").hidden = csvText === null;
+  scope.replaceChildren(new Option("All topics", "all"), ...info.topics.map(topic => new Option(topic.name, topic.name)));
+  byId("topics").replaceChildren(...info.topics.map(topic => {
+    const item = node("li", undefined, "topic-row");
+    const bar = node("progress", undefined, "topic-bar");
+    bar.max = info.tickets;
+    bar.value = topic.tickets;
+    bar.setAttribute("aria-label", topic.name + " share of records");
+    item.append(node("span", topic.name), node("span", String(topic.tickets)), bar);
+    return item;
+  }));
+  document.querySelector(".examples").hidden = csvText !== null;
+}
+
+function clearReport(message) {
+  analysis = null;
+  for (const id of ["ticket-count", "user-count", "result-count"]) byId(id).textContent = "–";
+  byId("report-scope").textContent = "Results for the completed investigation";
+  byId("claims").replaceChildren();
+  byId("sources").replaceChildren();
+  byId("status").textContent = message;
+  reportButton.disabled = true;
+  csvButton.disabled = true;
+}
+
+function showReport(data, asked, topicLabel) {
+  analysis = {data, asked, topicLabel, datasetName};
+  byId("report-scope").textContent = datasetName + " · " + topicLabel;
+  byId("ticket-count").textContent = data.stats.tickets;
+  byId("user-count").textContent = data.stats.users;
+  byId("result-count").textContent = data.sources.length;
+  const messages = {
+    evidence: "Original feedback ranked by relevance.",
+    model: "Model summary with links to the retrieved records. Review the original evidence.",
+    model_fallback: "A model summary is unavailable. Review the original feedback below.",
+    no_match: "No matching feedback. Try a more specific question or a different topic.",
+  };
+  byId("status").textContent = messages[data.mode];
+  for (const claim of data.claims) {
+    const paragraph = node("p", claim.text, "claim");
+    for (const id of claim.citations) {
+      const link = node("a", id);
+      link.href = "#source-" + encodeURIComponent(id);
+      paragraph.append(link);
+    }
+    byId("claims").append(paragraph);
+  }
+  for (const source of data.sources) {
+    const record = node("li", undefined, "record");
+    record.id = "source-" + source.id;
+    record.append(node("p", source.id + " · " + source.topic, "record-title"), node("p", source.text));
+    byId("sources").append(record);
+  }
+  reportButton.disabled = false;
+  csvButton.disabled = data.sources.length === 0;
 }
 
 async function investigate() {
-  if (!form.reportValidity() || submit.disabled) return;
-  const topic = scope.value;
-  clearEvidence("Searching the feedback dataset…");
-  submit.disabled = true;
-  scope.disabled = true;
+  if (busy || !form.reportValidity()) return;
+  const asked = question.value.trim();
+  if (asked.length < 3) {
+    clearReport("Enter a question of at least three characters.");
+    question.focus();
+    return;
+  }
+  const topicLabel = scope.selectedOptions[0].text;
+  setBusy(true);
+  clearReport("Searching the feedback dataset…");
   try {
-    const data = await jsonRequest("/api/ask", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({question: question.value.trim(), topic}),
-    });
-    const messages = {
-      evidence: "Original feedback ranked by relevance.",
-      model: "Model summary with links to the retrieved records. Review the original evidence.",
-      model_fallback: "A model summary is unavailable. Review the original feedback below.",
-      no_match: "No matching feedback. Try a more specific question or a different topic.",
-    };
-    status.textContent = messages[data.mode];
-    resultCount.textContent = data.sources.length + " records";
-    for (const item of data.claims) {
-      const paragraph = node("p", item.text, "claim");
-      for (const id of item.citations) {
-        const link = node("a", id);
-        link.href = "#" + id;
-        paragraph.append(link);
-      }
-      claims.append(paragraph);
-    }
-    for (const source of data.sources) {
-      const record = node("li", null, "record");
-      record.id = source.id;
-      record.append(node("p", source.id + " · " + source.topic, "record-title"), node("p", source.text));
-      sources.append(record);
-    }
-  } catch {
-    status.textContent = "The search could not finish. Try again.";
+    const data = await request("/api/ask", {question: asked, topic: scope.value, csv_text: csvText});
+    showReport(data, asked, topicLabel);
+  } catch (error) {
+    clearReport(error.message || "The search could not finish. Try again.");
   } finally {
-    submit.disabled = false;
-    scope.disabled = false;
+    setBusy(false);
   }
 }
 
-form.addEventListener("submit", event => { event.preventDefault(); investigate(); });
-scope.addEventListener("change", () => {
-  clearEvidence("Run the question again to search the selected topic.");
-  updateOverview();
+upload.addEventListener("change", async () => {
+  const file = upload.files[0];
+  if (!file || busy) return;
+  setBusy(true);
+  uploadStatus.removeAttribute("data-error");
+  uploadStatus.textContent = "Validating the CSV…";
+  try {
+    if (!file.name.toLowerCase().endsWith(".csv") || file.size > 120000) {
+      throw new Error("Select a .csv file of 120 KB or less.");
+    }
+    const text = new TextDecoder("utf-8", {fatal: true}).decode(await file.arrayBuffer());
+    const summary = await request("/api/dataset", {csv_text: text});
+    csvText = text;
+    datasetName = file.name;
+    updateDataset(summary);
+    uploadStatus.textContent = summary.tickets + " records from " + summary.users + " distinct users loaded.";
+    question.value = "";
+    clearReport("Ask a question about your uploaded dataset.");
+    setBusy(false);
+    question.focus();
+  } catch (error) {
+    uploadStatus.dataset.error = "";
+    uploadStatus.textContent = (error instanceof TypeError ? "Use a valid UTF-8 CSV file." : error.message) + " The previous dataset remains active.";
+  } finally {
+    upload.value = "";
+    setBusy(false);
+  }
 });
-for (const button of document.querySelectorAll(".examples button")) {
+
+function download(text, filename, type) {
+  const url = URL.createObjectURL(new Blob([text], {type}));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function escapeMarkdown(value) {
+  return String(value).replace(/[\r\n]+/g, " ").replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/[\\`*_{}[\]()#!|]/g, "\\$&");
+}
+
+function csvCell(value) {
+  let text = String(value);
+  if (/^[\t\r\n]|^\s*[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]/u.test(text)) text = "'" + text;
+  return '"' + text.replaceAll('"', '""') + '"';
+}
+
+reportButton.addEventListener("click", () => {
+  if (!analysis) return;
+  const {data, asked, topicLabel, datasetName: name} = analysis;
+  const lines = [
+    "# Feedback analysis report", "",
+    "- Dataset: " + escapeMarkdown(name),
+    "- Question: " + escapeMarkdown(asked),
+    "- Scope: " + escapeMarkdown(topicLabel),
+    "- Records in scope: " + data.stats.tickets,
+    "- Distinct users in scope: " + data.stats.users,
+    "- Matched sources shown: " + data.sources.length,
+    "", "## Topic breakdown", "",
+    ...data.stats.topics.map(topic => "- " + escapeMarkdown(topic.name) + ": " + topic.tickets + " records, " + topic.users + " distinct users"),
+  ];
+  if (data.claims.length) {
+    lines.push("", "## Model summary", "", ...data.claims.map(claim =>
+      "- " + escapeMarkdown(claim.text) + " (" + claim.citations.map(escapeMarkdown).join(", ") + ")"));
+  }
+  lines.push("", "## Source evidence", "", ...data.sources.map(source =>
+    "- **" + escapeMarkdown(source.id) + "** | " + escapeMarkdown(source.topic) + " | " + escapeMarkdown(source.text)));
+  if (!data.sources.length) lines.push("No matching records for the question and scope.");
+  lines.push("", "Counts describe the selected dataset scope. Evidence is ranked and capped at four records. It is not a prevalence estimate.", "");
+  download(lines.join("\n"), "feedback-brief-report.md", "text/markdown;charset=utf-8");
+});
+
+csvButton.addEventListener("click", () => {
+  if (!analysis) return;
+  const rows = [
+    ["feedback_id", "topic", "team", "feedback"],
+    ...analysis.data.sources.map(source => [source.id, source.topic, source.team, source.text]),
+  ];
+  download("\uFEFF" + rows.map(row => row.map(csvCell).join(",")).join("\r\n") + "\r\n",
+    "feedback-brief-evidence.csv", "text/csv;charset=utf-8");
+});
+
+form.addEventListener("submit", event => { event.preventDefault(); investigate(); });
+scope.addEventListener("change", () => clearReport("Run the question again to search the selected topic."));
+for (const button of exampleButtons) {
   button.addEventListener("click", () => {
-    if (submit.disabled) return;
-    question.value = button.textContent;
-    scope.value = button.dataset.topic;
-    updateOverview();
+    const topic = button.dataset.topic;
+    question.value = examples[topic];
+    scope.value = topic;
     investigate();
   });
 }
-updateOverview();
-investigate();
+
+async function loadSample() {
+  setBusy(true);
+  try {
+    sampleStats ||= await request("/api/overview");
+    csvText = null;
+    datasetName = "Synthetic sample";
+    updateDataset(sampleStats);
+    uploadStatus.textContent = "";
+    uploadStatus.removeAttribute("data-error");
+    question.value = examples.onboarding;
+  } catch {
+    clearReport("The sample dataset could not load. Refresh or upload a CSV.");
+    return;
+  } finally {
+    setBusy(false);
+  }
+  investigate();
+}
+reset.addEventListener("click", () => {
+  loadSample();
+  upload.focus();
+});
+loadSample();
