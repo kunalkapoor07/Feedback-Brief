@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 
 from ai_workflows import MAX_BATCHES, batch_request_count, select_for_ai
 from analytics import analyze_dataset
-from answers import answer_question, suggested_questions
+from answers import answer_question, subject_words, suggested_questions
 from app import app
 from feedback import parse_csv
 
@@ -67,6 +67,25 @@ class AnswerTests(unittest.TestCase):
         self.assertIn("2 records about delivery", self.ask("how many reviews about delivery")["headline"])
         self.assertIn("1 of 6 rated records", self.ask("how many 5 star reviews")["headline"])
         self.assertIn("Hello", self.ask("hello")["headline"])
+
+    def test_two_subjects_are_compared(self):
+        rows = ["Order Date,Category,Review"] + ["2026-01-02,Delivery,Arrived broken and late"] * 3 + ["2026-02-03,Delivery,Great and fast"]
+        rows += ["2026-03-04,Payments,Great and easy"] * 3 + ["2026-03-05,Payments,Terrible and broken"]
+        tickets = parse_csv("\n".join(rows))
+        analysis = analyze_dataset(tickets)
+        for question in ("delivery vs payments", "compare payments and delivery", "delivery versus payment"):
+            with self.subTest(question):
+                answer = answer_question(question, list(tickets), analysis)
+                self.assertEqual(answer["intent"], "segment")
+                self.assertIn("“delivery” has more negative or mixed feedback: 75%", answer["headline"])
+                self.assertIn("25% for “payments”", answer["headline"])
+        self.assertIn("of 4 records about delivery", answer_question("delivery me kya dikkat hai", list(tickets), analysis)["headline"])
+        self.assertIn("4 records", answer_question("delivery ke baare me kya bola", list(tickets), analysis)["headline"])
+        self.assertIn("1 of 1 record about login", self.ask("login problems")["headline"])
+        self.assertEqual(subject_words("logon ko kya pasand hai"), [])
+        # Any "... Date" column counts, except dates that are not about the feedback.
+        self.assertEqual(tickets[0].date, "2026-01-02")
+        self.assertEqual(parse_csv("Birth Date,Review\n1990-01-02,Great and fast")[0].date, "")
 
     def test_missing_subject_is_stated(self):
         self.assertEqual(self.ask("What causes volcanic eruptions?")["intent"], "no_match")

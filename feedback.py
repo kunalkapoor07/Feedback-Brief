@@ -135,6 +135,8 @@ COLUMN_ALIASES = {
     "rating": ("rating", "ratings", "star_rating", "stars", "star", "score", "review_rating", "review_score", "csat", "satisfaction", "customer_satisfaction_rating", "nps", "overall", "overall_rating"),
     "date": ("date", "created_at", "created", "timestamp", "submitted_at", "review_date", "feedback_date", "response_date", "datetime", "time", "at", "review_time", "date_added", "date_of_purchase"),
 }
+# Dates that do not say when the feedback was given.
+NOT_WHEN = {"birth", "due", "expiry", "expiration", "renewal"}
 FEEDBACK_WORDS = set("feedback comment comments review reviews response message description text suggestion suggestions complaint experience opinion improve like dislike think tell remarks verbatim".split())
 
 
@@ -239,6 +241,12 @@ def _resolve_mapping(headers: list[str], column_map: dict[str, str] | None, samp
             mapped[key] = by_normalized[key]
         elif len(found) == 1 or (found and key in {"rating", "date"}):
             mapped[key] = found[0]
+    if "date" not in mapped:
+        # "Order Date" or "Date of visit"; the values are checked below.
+        dated = [header for header in headers if header not in mapped.values()
+                 and "date" in (parts := normalized_header(header).split("_")) and not NOT_WHEN & set(parts)]
+        if dated:
+            mapped["date"] = dated[0]
     # A rating column must hold numbers; a topic column must actually group records.
     rating = [value for value in columns.get(mapped.get("rating"), []) if value.strip()]
     if rating and sum(_number(value) is not None for value in rating) < len(rating) * 0.6:

@@ -9,7 +9,7 @@ from datetime import date
 import re
 
 from analytics import analyze_dataset
-from feedback import Ticket, _stem, rank, raw_words
+from feedback import Ticket, _stem, rank, raw_words, tokens
 from insights import compact_excerpt, describe_actions
 
 ADVERSE = {"negative", "mixed"}
@@ -50,8 +50,9 @@ COMPILED = [(name, re.compile(rf"\b(?:{pattern})\b", re.I)) for name, pattern in
 GENERIC = {_stem(word) for word in """say saying said tell telling feedback review comment record response survey data dataset csv file row main major top biggest big
 key common most often overall general give list find describe explain want need know see think thing thinking currently first next
 let lets please using used user product app application company business service team area part side kind type customers clients
-people mention mentioned face facing faced experience sabse zyada jyada log logo logon bare baare average total time every
-reported report raise raised appear appears regarding related during across within also really biggest highest lowest""".split()}
+people mention mentioned face facing faced experience sabse zyada jyada log logo bare baare average total time every
+reported report raise raised appear appears regarding related during across within also really biggest highest lowest
+bola bole boli bolte bolna kaha kehte kehna likha batate batao kaisa kaise kaisi vs versus""".split()}
 KEEP_IF_ALONE = {_stem(word) for word in ("service", "app", "product", "time", "team")}
 
 
@@ -76,7 +77,9 @@ def subject_words(question: str) -> list[str]:
     remaining = question
     for _, pattern in COMPILED:
         remaining = pattern.sub(" ", remaining)
-    return list(dict.fromkeys(word for word in raw_words(remaining) if _stem(word) not in GENERIC and not word.isdigit()))
+    return list(dict.fromkeys(word for word in raw_words(remaining)
+                              # "logon" is Hindi for people here, but it also stems to "login".
+                              if word != "logon" and _stem(word) not in GENERIC and not word.isdigit()))
 
 
 def _unknown_words(words: list[str], tickets) -> list[str]:
@@ -323,6 +326,40 @@ def _search(pool, about, analysis):
     return f"{_plural(pool.total)} mention{'s' if pool.total == 1 else ''} this: {_balance(pool)}.", _quote_points(pool.tickets), pool.tickets
 
 
+def _versus(question: str, tickets, records) -> dict | None:
+    """Compare two named subjects: "delivery vs payments", "compare delivery and payments"."""
+    sides = re.split(r"\b(?:vs|versus)\b", question, flags=re.I)
+    if len(sides) != 2 and (asked := re.search(r"\bcompare\s+(.+?)\s+(?:and|with|to|against|aur)\s+(.+)", question, re.I)):
+        sides = [asked[1], asked[2]]
+    if len(sides) != 2:
+        return None
+    topics = defaultdict(list)
+    for ticket in tickets:
+        topics[ticket.topic].append(ticket)
+    compared = []
+    for side in sides:
+        stems = set(tokens(side))
+        name = next((topic for topic in topics if topic != "uncategorized" and set(tokens(topic)) and set(tokens(topic)) <= stems), None)
+        words = subject_words(side) or [word for word in raw_words(side) if _stem(word) in KEEP_IF_ALONE]
+        members = topics[name] if name else [ticket for ticket in tickets if words and
+                                             {_stem(word) for word in words} <= set(tokens(f"{ticket.topic} {ticket.team} {ticket.text}"))]
+        if not members:
+            return None
+        hits = [ticket for ticket in members if records[ticket.id]["sentiment"] in ADVERSE]
+        compared.append((_share(len(hits), len(members)), name or " ".join(words), members, hits))
+    if compared[0][1] == compared[1][1]:
+        return None
+    worse, better = sorted(compared, key=lambda row: -row[0])
+    if worse[0] == better[0]:
+        headline = f"“{worse[1]}” and “{better[1]}” have the same share of negative or mixed feedback: {worse[0]}%."
+    else:
+        headline = f"“{worse[1]}” has more negative or mixed feedback: {worse[0]}% of its records, against {better[0]}% for “{better[1]}”."
+    points = [{"text": f"{name}: {len(hits):,} of {_plural(len(members))} negative or mixed ({share}%).", "citations": _ids(hits or members)}
+              for share, name, members, hits in compared]
+    return {"intent": "segment", "headline": headline, "points": points, "note": None,
+            "sources": list({ticket.id: ticket for _, _, members, hits in compared for ticket in (hits or members)[:4]}.values())}
+
+
 HANDLERS = {"complaints": _complaints, "praise": _praise, "improve": _improve, "trend": _trend, "rating": _rating,
             "segment": _segment, "themes": _themes, "sentiment": _sentiment, "summary": _summary, "search": _search}
 
@@ -349,6 +386,9 @@ def answer_question(question: str, tickets: list[Ticket], analysis: dict, earlie
     if GREETING.fullmatch(question):
         return {"intent": "no_match", "headline": "Hello! Ask a question about this feedback.", "points": [], "sources": [], "note": None}
     records = {row["id"]: row for row in analysis["records"]}
+    versus = _versus(question, tickets, records)
+    if versus:
+        return versus
     intents = detect_intents(question)
     words = subject_words(question)
     if not words and not intents:
